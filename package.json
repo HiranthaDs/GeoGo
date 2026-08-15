@@ -1,0 +1,37 @@
+{
+  "name": "geo-go",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "start": "vite --host 0.0.0.0",
+    "build": "vite build && node scripts/verify-build.mjs",
+    "preview": "vite preview",
+    "test": "node --test",
+    "test:emulator": "firebase emulators:exec --only firestore \"node --test tests/integration/firestoreSync.emulator.mjs\"",
+    "test:ui-sync": "firebase emulators:exec --only auth,firestore \"node scripts/room-presence-ui-smoke.mjs\"",
+    "smoke:mobile": "node scripts/mobile-smoke.mjs",
+    "smoke:static": "node scripts/static-smoke.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.2.8",
+    "chart.js": "^4.5.1",
+    "firebase": "^12.9.0",
+    "leaflet": "^1.9.4",
+    "lucide": "^1.24.0",
+    "peerjs": "^1.5.5"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.1",
+    "@tailwindcss/forms": "^0.5.11",
+    "autoprefixer": "^10.5.2",
+    "postcss": "^8.5.19",
+    "tailwindcss": "^3.4.19",
+    "vite": "^8.0.3"
+  }
+}

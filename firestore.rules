@@ -1,0 +1,99 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInWithEmail() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function ownsRoom(roomId, roomData) {
+      return signedInWithEmail()
+        && (request.auth.uid == roomId || roomData.adminEmail == request.auth.token.email);
+    }
+
+    function belongsToRoom(roomData) {
+      return signedInWithEmail()
+        && roomData.allowedEmails is list
+        && request.auth.token.email in roomData.allowedEmails;
+    }
+
+    function recordsAuthenticatedUser() {
+      return signedInWithEmail()
+        && request.resource.data.recordedByEmail is string
+        && request.resource.data.recordedByEmail == request.auth.token.email;
+    }
+
+    match /artifacts/{appId}/public/data/radar_rooms/{roomId} {
+      allow create: if signedInWithEmail()
+        && request.auth.uid == roomId
+        && request.resource.data.adminEmail == request.auth.token.email
+        && request.auth.token.email in request.resource.data.allowedEmails;
+
+      allow get, list: if ownsRoom(roomId, resource.data) || belongsToRoom(resource.data);
+      allow update: if ownsRoom(roomId, resource.data)
+        || (belongsToRoom(resource.data) && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items', 'deletedItemIds', 'updatedAt', 'revision'])
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['allowedMembers', 'allowedEmails'])
+            && request.auth.token.email in request.resource.data.allowedEmails
+            && request.resource.data.allowedEmails.size() == resource.data.allowedEmails.size() + 1
+            && request.resource.data.allowedMembers.size() == resource.data.allowedMembers.size() + 1
+            && resource.data.allowedEmails.hasOnly(request.resource.data.allowedEmails)
+            && resource.data.allowedMembers.hasOnly(request.resource.data.allowedMembers)
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['allowedMembers', 'allowedEmails'])
+            && !(request.auth.token.email in request.resource.data.allowedEmails)
+            && request.resource.data.allowedEmails.size() == resource.data.allowedEmails.size() - 1
+            && request.resource.data.allowedMembers.size() == resource.data.allowedMembers.size() - 1
+            && request.resource.data.allowedEmails.hasOnly(resource.data.allowedEmails)
+            && request.resource.data.allowedMembers.hasOnly(resource.data.allowedMembers)
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['allowedEmails'])
+            && !(request.auth.token.email in request.resource.data.allowedEmails)
+            && request.resource.data.allowedEmails.size() == resource.data.allowedEmails.size() - 1
+            && request.resource.data.allowedEmails.hasOnly(resource.data.allowedEmails)
+          )
+        ));
+      allow delete: if ownsRoom(roomId, resource.data);
+
+      match /memberStates/{userId} {
+        allow read: if ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data)
+          || belongsToRoom(get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data);
+        allow create, update: if signedInWithEmail()
+          && request.auth.uid == userId
+          && request.resource.data.email == request.auth.token.email
+          && (ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data)
+            || belongsToRoom(get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data));
+        allow delete: if signedInWithEmail()
+          && (request.auth.uid == userId
+            || ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data));
+      }
+
+      match /analytics/{entryId} {
+        allow read: if ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data)
+          || belongsToRoom(get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data);
+        allow create: if recordsAuthenticatedUser()
+          && (ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data)
+            || belongsToRoom(get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data));
+        allow update: if false;
+        allow delete: if ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data);
+      }
+
+      match /activity/{entryId} {
+        allow read: if ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data)
+          || belongsToRoom(get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data);
+        allow create: if recordsAuthenticatedUser()
+          && (ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data)
+            || belongsToRoom(get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data));
+        allow update: if false;
+        allow delete: if ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

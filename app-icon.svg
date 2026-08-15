@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Geo Go">
+  <rect width="512" height="512" rx="112" fill="#5146e5"/>
+  <circle cx="256" cy="224" r="176" fill="#6257f4"/>
+  <path d="M256 68c-88.4 0-160 71.6-160 160 0 112 160 236 160 236s160-124 160-236c0-88.4-71.6-160-160-160Z" fill="#fff"/>
+  <circle cx="256" cy="220" r="104" fill="#e2dfff"/>
+  <path d="M184 166h25l17 91h101l21-66H218" fill="none" stroke="#5146e5" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M237 292h80" fill="none" stroke="#5146e5" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="240" cy="326" r="13" fill="#5146e5"/>
+  <circle cx="312" cy="326" r="13" fill="#5146e5"/>
+</svg>

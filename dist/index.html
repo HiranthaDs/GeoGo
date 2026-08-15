@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Geo Go</title>
+
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="./manifest.json"  />
+    <meta name="theme-color" content="#5146e5" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Geo Go" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./assets/app-icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
+
+    <style>
+        html { background: #f6f7fb; }
+        body { margin: 0; }
+        #geo-go-boot-loader {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            min-height: 100vh;
+            min-height: 100dvh;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            box-sizing: border-box;
+            overflow: hidden;
+            background:
+                radial-gradient(circle at 18% 12%, rgba(98, 87, 244, .18), transparent 34%),
+                radial-gradient(circle at 82% 88%, rgba(31, 177, 119, .13), transparent 32%),
+                #f6f7fb;
+            color: #171a27;
+            font-family: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        html.geo-go-booting body > :not(#geo-go-boot-loader) { visibility: hidden; }
+        html.geo-go-booting #geo-go-boot-loader { display: flex; }
+        .geo-go-boot-card { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+        .geo-go-boot-mark {
+            width: 68px;
+            height: 68px;
+            border-radius: 21px;
+            display: grid;
+            place-items: center;
+            background: linear-gradient(145deg, #6257f4, #4b40d9);
+            box-shadow: 0 18px 38px rgba(81, 70, 229, .25);
+        }
+        .geo-go-boot-mark img { width: 54px; height: 54px; border-radius: 15px; -o-object-fit: cover; object-fit: cover; }
+        .geo-go-boot-title { margin: 4px 0 0; font-size: 22px; line-height: 1.2; font-weight: 800; letter-spacing: -.03em; }
+        .geo-go-boot-copy { margin: 0; color: #667085; font-size: 13px; line-height: 1.45; font-weight: 600; }
+        .geo-go-boot-progress { width: 84px; height: 4px; margin-top: 4px; overflow: hidden; border-radius: 999px; background: #dedcf7; }
+        .geo-go-boot-progress::after {
+            content: "";
+            display: block;
+            width: 48%;
+            height: 100%;
+            border-radius: inherit;
+            background: #5146e5;
+            animation: geo-go-boot-slide 1.15s ease-in-out infinite alternate;
+        }
+        @keyframes geo-go-boot-slide { from { transform: translateX(0); } to { transform: translateX(108%); } }
+        @media (prefers-reduced-motion: reduce) { .geo-go-boot-progress::after { animation: none; width: 100%; opacity: .7; } }
+        .hidden { display: none; }
+        [role="dialog"][aria-hidden="true"] { display: none !important; }
+        .material-symbols-outlined:not([data-icon-rendered="true"]) { color: transparent; font-size: 0; }
+    </style>
+    <script>
+        document.documentElement.classList.add('geo-go-booting');
+        window.__geoGoBootTimeout = window.setTimeout(() => {
+            const loader = document.getElementById('geo-go-boot-loader');
+            const message = loader?.querySelector('.geo-go-boot-copy');
+            if (message) {
+                message.textContent = 'Still loading. Run "npm run build" and refresh, or start the app with "npm start".';
+            }
+            loader?.setAttribute('aria-label', 'Geo Go is taking longer than expected to load');
+        }, 8000);
+    </script>
+    <noscript><style>html.geo-go-booting body > :not(#geo-go-boot-loader) { visibility: visible; } #geo-go-boot-loader { display: none !important; }</style></noscript>
+
+    <!-- Leaflet, PeerJS, and Chart.js are bundled and loaded by the app -->
+  <script type="module" crossorigin src="./assets/index-CzRb6p5n.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/preload-helper-HclGiUj8.js">
+</head>
+<body class="bg-surface text-on-surface antialiased h-[100dvh] overflow-hidden overscroll-none flex flex-col font-body-md selection:bg-primary-container selection:text-on-primary-container">
+
+    <div id="geo-go-boot-loader" role="status" aria-live="polite" aria-label="Loading Geo Go">
+        <div class="geo-go-boot-card">
+            <div class="geo-go-boot-mark" aria-hidden="true">
+                <img src="./assets/app-icon.png" alt="" width="54" height="54" />
+            </div>
+            <p class="geo-go-boot-title">Geo Go</p>
+            <p class="geo-go-boot-copy">Preparing your smart shopping radar</p>
+            <span class="geo-go-boot-progress" aria-hidden="true"></span>
+        </div>
+    </div>
+
+    <header class="app-header sticky top-0 z-50 transition-colors duration-200">
+        <div class="flex justify-between items-center gap-3 px-4 sm:px-6 h-[68px] w-full max-w-container-max mx-auto">
+            <a href="#dashboard" class="flex items-center gap-2.5 min-w-0 rounded-xl focus-visible:outline-offset-4" aria-label="Geo Go home">
+                <img src="./assets/app-icon.png" alt="" width="44" height="44" class="w-11 h-11 rounded-xl object-cover shadow-sm" />
+                <div class="min-w-0">
+                    <h1 class="text-[21px] leading-tight font-extrabold tracking-[-0.025em] text-on-surface">Geo Go</h1>
+                    <p class="hidden sm:block text-[11px] leading-tight font-semibold text-slate-text">Smart shopping radar</p>
+                </div>
+            </a>
+            
+            <nav class="hidden lg:flex items-center gap-1" aria-label="Primary navigation">
+                <a href="#dashboard" class="nav-link text-[13px] font-bold px-3 py-2.5 rounded-xl transition-colors flex items-center gap-2" data-tab="dashboard">
+                    <span class="material-symbols-outlined text-[20px]">dashboard</span> Home
+                </a>
+                <a href="#cart" class="nav-link text-[13px] font-bold px-3 py-2.5 rounded-xl transition-colors flex items-center gap-2" data-tab="cart">
+                    <span class="material-symbols-outlined text-[20px]">shopping_basket</span> Cart <span class="nav-cart-count" aria-label="items in cart">0</span>
+                </a>
+                <a href="#map" class="nav-link text-[13px] font-bold px-3 py-2.5 rounded-xl transition-colors flex items-center gap-2" data-tab="map">
+                    <span class="material-symbols-outlined text-[20px]">explore</span> Map
+                </a>
+                <a href="#network" class="nav-link text-[13px] font-bold px-3 py-2.5 rounded-xl transition-colors flex items-center gap-2" data-tab="network">
+                    <span class="material-symbols-outlined text-[20px]">group</span> Sharing
+                </a>
+                <a href="#analytics" class="nav-link text-[13px] font-bold px-3 py-2.5 rounded-xl transition-colors flex items-center gap-2" data-tab="analytics">
+                    <span class="material-symbols-outlined text-[20px]">bar_chart</span> Analytics
+                </a>
+            </nav>
+
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <button id="global-search-btn" type="button" aria-label="Add a grocery item" title="Add a grocery item" class="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-primary-fixed transition-colors text-primary">
+                    <span class="material-symbols-outlined">add</span>
+                </button>
+                <div class="w-10 h-10 rounded-xl bg-primary-fixed overflow-hidden border border-primary-fixed-dim/60 flex items-center justify-center">
+                    <img id="nav-user-avatar" src="./assets/app-icon.png" alt="Profile" width="40" height="40" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='./assets/app-icon.png'"/>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Dynamic Container -->
+    <main id="app-router-view" class="app-main flex-1 w-full max-w-container-max mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 lg:py-8 mesh-bg overflow-y-auto overscroll-y-contain pb-24 lg:pb-8">
+        <!-- Content gets injected here -->
+    </main>
+
+    <!-- Persistent Map Wrapper for Leaflet (Moved by router) -->
+    <div id="persistent-map-wrapper" class="hidden absolute inset-0 z-10 w-full h-full min-h-full bg-surface-variant rounded-[16px] overflow-hidden">
+        <div id="leaflet-map" class="w-full h-full min-h-full"></div>
+    </div>
+
+    <!-- BottomNavBar (Mobile Only) -->
+    <nav class="mobile-bottom-nav lg:hidden fixed z-50 flex justify-around items-center" aria-label="Mobile navigation">
+        <a href="#dashboard" class="nav-link-mobile flex-1 min-w-0 flex flex-col items-center justify-center px-1 py-1 rounded-xl transition-all duration-300 ease-out active:scale-90" data-tab="dashboard">
+            <span class="material-symbols-outlined mb-1">dashboard</span>
+            <span class="font-label-md text-label-md">Home</span>
+        </a>
+        <a href="#cart" class="nav-link-mobile flex-1 min-w-0 flex flex-col items-center justify-center px-1 py-1 rounded-xl transition-all duration-300 ease-out active:scale-90" data-tab="cart">
+            <span class="material-symbols-outlined mb-1">shopping_basket</span>
+            <span class="font-label-md text-label-md inline-flex items-center gap-1">Cart <span class="nav-cart-count" aria-label="items in cart">0</span></span>
+        </a>
+        <a href="#map" class="nav-link-mobile flex-1 min-w-0 flex flex-col items-center justify-center px-1 py-1 rounded-xl transition-all duration-300 ease-out active:scale-90" data-tab="map">
+            <span class="material-symbols-outlined mb-1">explore</span>
+            <span class="font-label-md text-label-md">Map</span>
+        </a>
+        <a href="#network" class="nav-link-mobile flex-1 min-w-0 flex flex-col items-center justify-center px-1 py-1 rounded-xl transition-all duration-300 ease-out active:scale-90" data-tab="network">
+            <span class="material-symbols-outlined mb-1">group</span>
+            <span class="font-label-md text-label-md">Sharing</span>
+        </a>
+        <a href="#analytics" class="nav-link-mobile flex-1 min-w-0 flex flex-col items-center justify-center px-1 py-1 rounded-xl transition-all duration-300 ease-out active:scale-90" data-tab="analytics">
+            <span class="material-symbols-outlined mb-1">bar_chart</span>
+            <span class="font-label-md text-label-md">Insights</span>
+        </a>
+    </nav>
+
+    <!-- Invite Modal -->
+    <div id="invite-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="invite-modal-title" class="fixed inset-0 bg-inverse-surface/40 backdrop-blur-sm z-[400] flex items-center justify-center hidden">
+        <div id="invite-modal-content" class="bg-surface-container-lowest rounded-2xl shadow-xl p-6 w-[90%] max-w-sm flex flex-col gap-4">
+            <h3 id="invite-modal-title" class="font-headline-sm text-headline-sm text-on-surface">Add a room member</h3>
+            <p class="font-body-sm text-body-sm text-slate-text">Use the Google account they will sign in with. They stay Pending until Geo Go activates them on that account; any active cloud member can invite.</p>
+            <label for="invite-name-input" class="text-[12px] font-bold text-on-surface-variant -mb-2">Member name</label>
+            <input type="text" id="invite-name-input" autocomplete="name" maxlength="60" placeholder="e.g. Nimal" class="w-full bg-surface-container-low text-on-surface placeholder-outline rounded-xl px-4 py-3 focus:outline-none border border-outline-variant font-body-md">
+            <label for="invite-email-input" class="text-[12px] font-bold text-on-surface-variant -mb-2">Google account email</label>
+            <input type="email" id="invite-email-input" autocomplete="email" placeholder="family@example.com" class="w-full bg-surface-container-low text-on-surface placeholder-outline rounded-xl px-4 py-3 focus:outline-none border border-outline-variant font-body-md">
+            <div class="flex justify-end gap-3 mt-2">
+                <button type="button" onclick="window.closeInviteModal()" class="btn-quiet">Cancel</button>
+                <button type="button" onclick="window.sendInvite()" class="btn-primary">Send invite</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Advanced Confirmation Modal -->
+    <div id="confirm-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="confirm-modal-title" class="fixed inset-0 bg-inverse-surface/40 backdrop-blur-sm z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="confirm-modal-content" class="bg-surface-container-lowest rounded-2xl shadow-xl p-6 w-[90%] max-w-sm transform scale-95 transition-transform duration-300 flex flex-col gap-4">
+            <h3 id="confirm-modal-title" class="font-headline-sm text-headline-sm text-on-surface">Confirm Action</h3>
+            <p id="confirm-modal-message" class="font-body-md text-body-md text-slate-text">Are you sure you want to proceed?</p>
+            <div class="flex flex-wrap justify-end gap-2 sm:gap-3 mt-2">
+                <button id="confirm-modal-cancel" type="button" class="btn-quiet">Cancel</button>
+                <button id="confirm-modal-alternate" type="button" class="hidden btn-secondary">Alternative</button>
+                <button id="confirm-modal-ok" type="button" class="btn-primary">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Smart Proximity Geofence Modal -->
+    <div id="proximity-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="proximity-modal-title" class="fixed inset-0 bg-inverse-surface/60 backdrop-blur-md z-[250] flex items-end sm:items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300 overflow-y-auto">
+        <div id="proximity-modal-content" class="bg-surface-container-lowest rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 sm:p-8 w-full sm:w-[90%] max-w-md max-h-[92dvh] overflow-y-auto transform translate-y-10 transition-transform duration-500 flex flex-col items-center text-center gap-4 relative">
+            <div class="absolute -top-10 -left-10 w-32 h-32 bg-primary/10 rounded-full blur-2xl pointer-events-none"></div>
+            <div class="w-16 h-16 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center mb-2 shadow-inner">
+                <span class="material-symbols-outlined text-[32px] animate-bounce">storefront</span>
+            </div>
+            <h2 id="proximity-modal-title" class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface">Store Found Nearby!</h2>
+            <p id="proximity-modal-message" class="font-body-lg text-body-lg text-slate-text">You are near a store where you have items to buy.</p>
+            
+            <ul id="proximity-modal-items" class="w-full text-left max-h-40 overflow-y-auto space-y-2 mb-2 px-2 hidden">
+                <!-- Items injected here via JS -->
+            </ul>
+
+            <div class="flex flex-col sm:flex-row w-full gap-3 mt-4">
+                <button id="proximity-modal-dismiss" type="button" class="btn-quiet flex-1">Dismiss</button>
+                <button id="proximity-modal-open-map" type="button" class="btn-primary flex-1">
+                    <span class="material-symbols-outlined text-[18px]">directions</span> Navigate
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Smart Store Selector Modal -->
+    <div id="store-selector-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="store-selector-title" class="fixed inset-0 bg-inverse-surface/60 backdrop-blur-md z-[260] flex items-end sm:items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300 overflow-y-auto">
+        <div id="store-selector-modal-content" class="bg-surface-container-lowest rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 sm:p-6 w-full sm:w-[90%] max-w-md max-h-[92dvh] transform translate-y-10 transition-transform duration-500 flex flex-col items-center gap-4 relative overflow-hidden">
+            <div class="w-16 h-16 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-inner">
+                <span class="material-symbols-outlined text-[32px]">storefront</span>
+            </div>
+            <h2 id="store-selector-title" class="font-headline-sm text-headline-sm text-on-surface text-center">Select Preferred Store</h2>
+            <p class="font-body-sm text-body-sm text-slate-text text-center">Multiple stores nearby have your items. Where would you like to go?</p>
+            
+            <ul id="store-selector-list" class="w-full text-left max-h-60 overflow-y-auto space-y-3 mb-2 custom-scrollbar">
+                <!-- Stores injected here via JS -->
+            </ul>
+
+            <div class="flex w-full mt-2">
+                <button id="store-selector-dismiss" type="button" class="btn-quiet w-full">Dismiss</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container (from original but restyled) -->
+    <div id="toast-container" class="fixed bottom-24 md:bottom-10 left-0 right-0 z-[300] flex justify-center pointer-events-none opacity-0 transition-all duration-300 translate-y-2" role="status" aria-live="polite" aria-atomic="true">
+        <div class="notification-toast">
+            <span id="toast-icon" class="material-symbols-outlined notification-toast-icon" aria-hidden="true">check_circle</span>
+            <span class="min-w-0 flex-1">
+                <span id="toast-message" class="block text-[13px] font-extrabold leading-snug"></span>
+                <span id="toast-detail" class="hidden mt-0.5 text-[11px] leading-snug text-white/70"></span>
+            </span>
+        </div>
+    </div>
+
+    <!-- High-attention foreground notification for a newly discovered shop (Dynamic Island style) -->
+    <section id="shop-discovery-alert" role="alert" aria-live="assertive" aria-atomic="true" class="fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-1/2 z-[320] opacity-0 pointer-events-none transition-all duration-300 ease-out">
+        <div class="shop-discovery-card">
+            <div class="shop-discovery-icon">
+                <span class="material-symbols-outlined text-[18px]">storefront</span>
+            </div>
+            <div class="min-w-0 flex-1">
+                <h2 id="shop-discovery-title" class="text-[13px] font-extrabold leading-tight truncate">Shop found nearby</h2>
+                <p id="shop-discovery-body" class="mt-0.5 truncate text-[11px] leading-tight text-white/70"></p>
+            </div>
+            <button id="shop-discovery-choose" type="button" class="shop-discovery-action" aria-label="View nearby shops">
+                <span class="hidden min-[360px]:inline">View</span><span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+            </button>
+            <button id="shop-discovery-dismiss" type="button" aria-label="Dismiss shop notification" class="shop-discovery-dismiss">
+                <span class="material-symbols-outlined text-[17px]">close</span>
+            </button>
+        </div>
+    </section>
+
+    <!-- iOS PWA Install Guide Modal -->
+    <div id="ios-pwa-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="ios-pwa-title" aria-describedby="ios-pwa-intro" class="fixed inset-0 bg-inverse-surface/60 backdrop-blur-md z-[400] flex items-end sm:items-center justify-center px-0 sm:px-4 pt-4 overflow-y-auto overscroll-contain opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="ios-pwa-modal-content" class="bg-surface-container-lowest rounded-t-3xl sm:rounded-3xl shadow-2xl px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6 w-full sm:w-[90%] max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto transform translate-y-10 transition-transform duration-500 relative">
+            <button type="button" onclick="window.closeIOSPWAModal()" aria-label="Close iPhone installation guide" class="btn-quiet absolute right-3 top-3 !min-h-11 !w-11 !p-0 rounded-full">
+                <span class="material-symbols-outlined text-[21px]">close</span>
+            </button>
+
+            <div class="flex items-center gap-3 pr-10">
+                <div class="w-12 h-12 rounded-2xl bg-primary-container text-on-primary-container flex items-center justify-center shadow-inner shrink-0" aria-hidden="true">
+                    <span class="material-symbols-outlined text-[25px]">ios_share</span>
+                </div>
+                <div class="min-w-0">
+                    <p class="eyebrow">iPhone &amp; iPad</p>
+                    <h2 id="ios-pwa-title" class="mt-1 text-[21px] leading-tight font-extrabold tracking-[-0.02em] text-on-surface">Add Geo Go to your iPhone</h2>
+                </div>
+            </div>
+
+            <p id="ios-pwa-intro" class="mt-4 text-[13px] leading-relaxed text-slate-text">Follow these three steps in your browser. It only takes a moment.</p>
+
+            <ol class="mt-4 flex flex-col gap-3 text-left" aria-label="Add Geo Go to the Home Screen">
+                <li class="ui-panel-soft flex gap-3 p-3.5">
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-extrabold text-white" aria-hidden="true">1</span>
+                    <div class="min-w-0 pt-0.5">
+                        <h3 class="text-[14px] font-extrabold text-on-surface">Open Share</h3>
+                        <p id="ios-pwa-share-step" class="mt-1 text-[12px] leading-relaxed text-slate-text">Tap the Share button in your browser toolbar. If it is hidden, open the browser menu first.</p>
+                    </div>
+                </li>
+                <li class="ui-panel-soft flex gap-3 p-3.5">
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-extrabold text-white" aria-hidden="true">2</span>
+                    <div class="min-w-0 pt-0.5">
+                        <h3 class="text-[14px] font-extrabold text-on-surface">Choose Add to Home Screen</h3>
+                        <p class="mt-1 text-[12px] leading-relaxed text-slate-text">Scroll through the actions and tap <strong class="text-on-surface">Add to Home Screen</strong>. If it is missing, tap <strong class="text-on-surface">Edit Actions</strong> to add it.</p>
+                    </div>
+                </li>
+                <li class="ui-panel-soft flex gap-3 p-3.5">
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-extrabold text-white" aria-hidden="true">3</span>
+                    <div class="min-w-0 pt-0.5">
+                        <h3 class="text-[14px] font-extrabold text-on-surface">Confirm Add</h3>
+                        <p class="mt-1 text-[12px] leading-relaxed text-slate-text">Turn on <strong class="text-on-surface">Open as Web App</strong> if shown, then tap <strong class="text-on-surface">Add</strong>. Geo Go will appear on your Home Screen.</p>
+                    </div>
+                </li>
+            </ol>
+
+            <p class="mt-4 rounded-2xl bg-primary-fixed px-3.5 py-3 text-[12px] leading-relaxed text-on-primary-fixed-variant"><strong>Can’t find the option?</strong> Open this page in Safari and repeat the steps.</p>
+            <button id="ios-pwa-done" type="button" onclick="window.closeIOSPWAModal()" class="btn-primary w-full mt-4">Done</button>
+        </div>
+    </div>
+
+</body>
+</html>

@@ -1,0 +1,444 @@
+import { createReadStream, existsSync } from 'node:fs';
+import { access, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import os from 'node:os';
+import process from 'node:process';
+import { spawn } from 'node:child_process';
+
+const ROOT = resolve(import.meta.dirname, '..');
+const DIST = join(ROOT, 'dist');
+const MIME_TYPES = new Map([
+    ['.css', 'text/css; charset=utf-8'],
+    ['.html', 'text/html; charset=utf-8'],
+    ['.js', 'text/javascript; charset=utf-8'],
+    ['.mjs', 'text/javascript; charset=utf-8'],
+    ['.json', 'application/json; charset=utf-8'],
+    ['.png', 'image/png'],
+    ['.svg', 'image/svg+xml'],
+    ['.webmanifest', 'application/manifest+json; charset=utf-8'],
+    ['.woff', 'font/woff'],
+    ['.woff2', 'font/woff2']
+]);
+const CHROME_CANDIDATES = [
+    process.env.CHROME_PATH,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/snap/bin/chromium'
+].filter(Boolean);
+
+function invariant(condition, message) {
+    if (!condition) throw new Error(message);
+}
+
+function delay(milliseconds) {
+    return new Promise(resolveDelay => setTimeout(resolveDelay, milliseconds));
+}
+
+function isInsideRoot(filePath) {
+    const child = relative(ROOT, filePath);
+    return child === '' || (!child.startsWith(`..${sep}`) && child !== '..' && !isAbsolute(child));
+}
+
+function requestPath(requestUrl) {
+    const url = new URL(requestUrl || '/', 'http://127.0.0.1');
+    let pathname;
+    try {
+        pathname = decodeURIComponent(url.pathname);
+    } catch {
+        return null;
+    }
+
+    if (pathname.endsWith('/')) pathname += 'index.html';
+    const filePath = resolve(ROOT, normalize(pathname).replace(/^[/\\]+/, ''));
+    return isInsideRoot(filePath) ? filePath : null;
+}
+
+async function startStaticServer() {
+    const servedRequests = [];
+    const server = createServer(async (request, response) => {
+        const method = request.method || 'GET';
+        const url = new URL(request.url || '/', 'http://127.0.0.1');
+        servedRequests.push(`${method} ${url.pathname}`);
+
+        if (method !== 'GET' && method !== 'HEAD') {
+            response.writeHead(405, { Allow: 'GET, HEAD' });
+            response.end();
+            return;
+        }
+
+        const filePath = requestPath(request.url);
+        if (!filePath) {
+            response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+            response.end('Forbidden');
+            return;
+        }
+
+        try {
+            const fileStats = await stat(filePath);
+            if (!fileStats.isFile()) throw new Error('Not a file');
+
+            response.writeHead(200, {
+                'Cache-Control': 'no-store',
+                'Content-Length': fileStats.size,
+                'Content-Type': MIME_TYPES.get(extname(filePath).toLowerCase()) || 'application/octet-stream'
+            });
+            if (method === 'HEAD') {
+                response.end();
+                return;
+            }
+            createReadStream(filePath).pipe(response);
+        } catch {
+            response.writeHead(404, {
+                'Cache-Control': 'no-store',
+                'Content-Type': 'text/plain; charset=utf-8'
+            });
+            response.end('Not found');
+        }
+    });
+
+    await new Promise((resolveListen, rejectListen) => {
+        server.once('error', rejectListen);
+        server.listen(0, '127.0.0.1', resolveListen);
+    });
+    const address = server.address();
+    invariant(address && typeof address !== 'string', 'The static test server did not expose a TCP port.');
+
+    return {
+        origin: `http://127.0.0.1:${address.port}`,
+        servedRequests,
+        close: () => new Promise((resolveClose, rejectClose) => {
+            server.close(error => error ? rejectClose(error) : resolveClose());
+            server.closeAllConnections?.();
+        })
+    };
+}
+
+async function freePort() {
+    const probe = createServer();
+    await new Promise((resolveListen, rejectListen) => {
+        probe.once('error', rejectListen);
+        probe.listen(0, '127.0.0.1', resolveListen);
+    });
+    const address = probe.address();
+    invariant(address && typeof address !== 'string', 'Could not reserve a browser debugging port.');
+    const port = address.port;
+    await new Promise((resolveClose, rejectClose) => probe.close(error => error ? rejectClose(error) : resolveClose()));
+    return port;
+}
+
+async function waitForJson(url, timeout = 15_000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        try {
+            const response = await fetch(url);
+            if (response.ok) return response.json();
+        } catch {}
+        await delay(100);
+    }
+    throw new Error(`Timed out waiting for Chrome DevTools at ${url}.`);
+}
+
+class CdpSession {
+    constructor(webSocketUrl) {
+        this.webSocket = new WebSocket(webSocketUrl);
+        this.nextId = 0;
+        this.pending = new Map();
+        this.listeners = new Map();
+    }
+
+    async connect() {
+        if (this.webSocket.readyState !== WebSocket.OPEN) {
+            await new Promise((resolveOpen, rejectOpen) => {
+                this.webSocket.addEventListener('open', resolveOpen, { once: true });
+                this.webSocket.addEventListener('error', rejectOpen, { once: true });
+            });
+        }
+        this.webSocket.addEventListener('message', event => {
+            const message = JSON.parse(String(event.data));
+            if (message.id) {
+                const pendingRequest = this.pending.get(message.id);
+                if (!pendingRequest) return;
+                this.pending.delete(message.id);
+                if (message.error) pendingRequest.reject(new Error(`${pendingRequest.method}: ${message.error.message}`));
+                else pendingRequest.resolve(message.result);
+                return;
+            }
+            for (const listener of this.listeners.get(message.method) || []) listener(message.params || {});
+        });
+        this.webSocket.addEventListener('close', () => {
+            for (const pendingRequest of this.pending.values()) {
+                pendingRequest.reject(new Error('Chrome DevTools connection closed.'));
+            }
+            this.pending.clear();
+        });
+        return this;
+    }
+
+    send(method, params = {}) {
+        const id = ++this.nextId;
+        return new Promise((resolveRequest, rejectRequest) => {
+            this.pending.set(id, { method, resolve: resolveRequest, reject: rejectRequest });
+            this.webSocket.send(JSON.stringify({ id, method, params }));
+        });
+    }
+
+    on(method, listener) {
+        if (!this.listeners.has(method)) this.listeners.set(method, new Set());
+        this.listeners.get(method).add(listener);
+    }
+
+    async evaluate(expression) {
+        const response = await this.send('Runtime.evaluate', {
+            expression,
+            awaitPromise: true,
+            returnByValue: true
+        });
+        if (response.exceptionDetails) {
+            const details = response.exceptionDetails.exception?.description
+                || response.exceptionDetails.text
+                || 'Evaluation failed';
+            throw new Error(details);
+        }
+        return response.result.value;
+    }
+
+    close() {
+        this.webSocket.close();
+    }
+}
+
+async function waitFor(session, expression, description, timeout = 20_000) {
+    const deadline = Date.now() + timeout;
+    let lastValue;
+    let lastError;
+    while (Date.now() < deadline) {
+        try {
+            lastValue = await session.evaluate(expression);
+            if (lastValue) return lastValue;
+        } catch (error) {
+            lastError = error;
+        }
+        await delay(80);
+    }
+    const detail = lastError ? lastError.message : JSON.stringify(lastValue);
+    throw new Error(`Timed out waiting for ${description}. Last result: ${detail}`);
+}
+
+function isLocalCodeRequest(request, origin) {
+    if (!request?.url) return false;
+    try {
+        const url = new URL(request.url);
+        return url.origin === origin
+            && (request.type === 'Script'
+                || request.type === 'Stylesheet'
+                || /\.(?:css|m?js)(?:$|\?)/i.test(url.pathname));
+    } catch {
+        return false;
+    }
+}
+
+async function inspectStaticFallback({ browserPort, origin }) {
+    const target = await fetch(`http://127.0.0.1:${browserPort}/json/new?about:blank`, { method: 'PUT' })
+        .then(response => response.json());
+    const session = await new CdpSession(target.webSocketDebuggerUrl).connect();
+    const requests = new Map();
+    const failedCodeRequests = [];
+    const uncaught = [];
+
+    session.on('Runtime.exceptionThrown', event => {
+        uncaught.push(event.exceptionDetails?.exception?.description || event.exceptionDetails?.text || 'Unknown exception');
+    });
+    session.on('Network.requestWillBeSent', event => {
+        requests.set(event.requestId, { type: event.type, url: event.request?.url });
+    });
+    session.on('Network.responseReceived', event => {
+        const request = requests.get(event.requestId) || { type: event.type, url: event.response?.url };
+        if (isLocalCodeRequest(request, origin) && event.response?.status >= 400) {
+            failedCodeRequests.push(`${Math.round(event.response.status)} ${request.url}`);
+        }
+    });
+    session.on('Network.loadingFailed', event => {
+        const request = requests.get(event.requestId);
+        if (isLocalCodeRequest(request, origin)) {
+            failedCodeRequests.push(`${event.errorText || 'loading failed'} ${request.url}`);
+        }
+    });
+
+    try {
+        await Promise.all([
+            session.send('Page.enable'),
+            session.send('Runtime.enable'),
+            session.send('Network.enable')
+        ]);
+        await session.send('Emulation.setDeviceMetricsOverride', {
+            width: 390,
+            height: 844,
+            deviceScaleFactor: 2,
+            mobile: true,
+            screenWidth: 390,
+            screenHeight: 844
+        });
+        await session.send('Page.navigate', { url: `${origin}/?static-smoke=${Date.now()}` });
+
+        await waitFor(session, `(() => {
+            const mode = document.documentElement.dataset.geoGoBootMode;
+            const router = document.querySelector('#app-router-view');
+            const primary = document.querySelector('.btn-primary');
+            return mode === 'compiled-static-fallback'
+                && router?.querySelector('.app-page')
+                && router.innerText.trim().length > 0
+                && primary
+                ? true
+                : false;
+        })()`, 'the compiled static fallback and router content');
+        await delay(500);
+
+        const result = await session.evaluate(`(() => {
+            const root = document.documentElement;
+            const body = document.body;
+            const router = document.querySelector('#app-router-view');
+            const primary = [...document.querySelectorAll('.btn-primary')]
+                .find(button => button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0);
+            const buttonStyle = primary ? getComputedStyle(primary) : null;
+            const buttonRect = primary?.getBoundingClientRect();
+            const bodyText = body?.innerText || '';
+            const cssResources = performance.getEntriesByType('resource')
+                .map(entry => entry.name)
+                .filter(url => url.includes('/dist/assets/') && url.split('?')[0].endsWith('.css'));
+            const linkedCss = [...document.styleSheets]
+                .map(sheet => sheet.href)
+                .filter(url => url && url.includes('/dist/assets/') && url.split('?')[0].endsWith('.css'));
+            return {
+                mode: root.dataset.geoGoBootMode || '',
+                booting: root.classList.contains('geo-go-booting'),
+                routerHasContent: Boolean(router?.querySelector('.app-page') && router.innerText.trim()),
+                bodyFont: getComputedStyle(body).fontFamily,
+                button: primary ? {
+                    height: buttonRect.height,
+                    minHeight: parseFloat(buttonStyle.minHeight) || 0,
+                    backgroundColor: buttonStyle.backgroundColor,
+                    borderRadius: parseFloat(buttonStyle.borderRadius) || 0,
+                    display: buttonStyle.display,
+                    text: primary.textContent.trim()
+                } : null,
+                horizontalOverflow: root.scrollWidth > window.innerWidth + 1
+                    || (body?.scrollWidth || 0) > window.innerWidth + 1
+                    || (router?.scrollWidth || 0) > (router?.clientWidth || window.innerWidth) + 1,
+                rawTailwindVisible: ['@tailwind base', '@tailwind components', '@tailwind utilities']
+                    .some(directive => bodyText.toLowerCase().includes(directive)),
+                bootFailureVisible: /Geo Go could not load its interface/i.test(bodyText),
+                cssResources,
+                linkedCss
+            };
+        })()`);
+
+        invariant(result.mode === 'compiled-static-fallback', `Unexpected boot mode: ${result.mode || 'missing'}.`);
+        invariant(!result.booting && result.routerHasContent, 'The static fallback did not finish rendering the router.');
+        invariant(/Manrope/i.test(result.bodyFont), `The compiled font CSS did not load (${result.bodyFont}).`);
+        invariant(result.button, 'No visible primary action button was rendered.');
+        invariant(result.button.height >= 43.5 && result.button.minHeight >= 43.5, `Primary button is below the 44px touch target (${JSON.stringify(result.button)}).`);
+        invariant(!/rgba?\(0(?:,|\s)\s*0(?:,|\s)\s*0(?:,|\s)\s*(?:0|0\.0+)\)/i.test(result.button.backgroundColor)
+            && result.button.backgroundColor !== 'transparent', `Primary button background is transparent (${result.button.backgroundColor}).`);
+        invariant(result.button.borderRadius >= 10, `Primary button is not sufficiently rounded (${result.button.borderRadius}px).`);
+        invariant(result.button.display === 'inline-flex' || result.button.display === 'flex', `Primary button layout CSS is missing (${result.button.display}).`);
+        invariant(!result.horizontalOverflow, 'The repository-root static view overflows horizontally at 390px.');
+        invariant(!result.rawTailwindVisible, 'Raw @tailwind directives are visible in the rendered application.');
+        invariant(!result.bootFailureVisible, 'The bootstrap runtime failure panel is visible.');
+        invariant(result.cssResources.length > 0 || result.linkedCss.length > 0, 'No compiled CSS asset was loaded from dist/assets.');
+        invariant(uncaught.length === 0, `Uncaught browser errors:\n${uncaught.join('\n')}`);
+        invariant(failedCodeRequests.length === 0, `Failed local CSS/JavaScript requests:\n${[...new Set(failedCodeRequests)].join('\n')}`);
+
+        return {
+            ...result,
+            failedCodeRequests: [...new Set(failedCodeRequests)],
+            uncaught
+        };
+    } finally {
+        session.close();
+        await fetch(`http://127.0.0.1:${browserPort}/json/close/${target.id}`).catch(() => {});
+    }
+}
+
+async function requireBuild() {
+    try {
+        await access(join(DIST, 'index.html'));
+        const assets = await readdir(join(DIST, 'assets'));
+        invariant(assets.some(file => file.endsWith('.css')), 'dist/assets does not contain compiled CSS.');
+        invariant(assets.some(file => file.endsWith('.js')), 'dist/assets does not contain compiled JavaScript.');
+    } catch (error) {
+        throw new Error(`A compiled dist build is required. Run "npm run build" first.\n${error.message}`);
+    }
+}
+
+async function main() {
+    await requireBuild();
+    invariant(typeof WebSocket !== 'undefined', 'This smoke test requires a Node version with the WebSocket API.');
+    const chromePath = CHROME_CANDIDATES.find(candidate => existsSync(candidate));
+    invariant(chromePath, 'Chrome, Chromium, or Edge was not found. Set CHROME_PATH to its executable.');
+
+    const staticServer = await startStaticServer();
+    const browserPort = await freePort();
+    const profilePath = await mkdtemp(join(os.tmpdir(), 'geo-go-static-smoke-'));
+    const browserArguments = [
+        '--headless=new',
+        `--remote-debugging-port=${browserPort}`,
+        `--user-data-dir=${profilePath}`,
+        '--disable-background-networking',
+        '--disable-default-apps',
+        '--disable-dev-shm-usage',
+        '--disable-extensions',
+        '--disable-gpu',
+        '--disable-sync',
+        '--hide-scrollbars',
+        '--no-default-browser-check',
+        '--no-first-run',
+        '--window-size=390,844',
+        'about:blank'
+    ];
+    if (typeof process.getuid === 'function' && process.getuid() === 0) browserArguments.unshift('--no-sandbox');
+
+    const chrome = spawn(chromePath, browserArguments, {
+        windowsHide: true,
+        stdio: 'ignore'
+    });
+
+    try {
+        await waitForJson(`http://127.0.0.1:${browserPort}/json/version`);
+        const result = await inspectStaticFallback({ browserPort, origin: staticServer.origin });
+        const servedCompiledCss = staticServer.servedRequests.some(request => /\/dist\/assets\/[^?\s]+\.css$/i.test(request));
+        const servedCompiledJs = staticServer.servedRequests.some(request => /\/dist\/assets\/[^?\s]+\.js$/i.test(request));
+        invariant(servedCompiledCss && servedCompiledJs, `The fallback did not request both compiled CSS and JavaScript (${staticServer.servedRequests.join(', ')}).`);
+
+        console.log('Geo Go repository-root static smoke test: PASS');
+        console.log(JSON.stringify({
+            origin: staticServer.origin,
+            mode: result.mode,
+            bodyFont: result.bodyFont,
+            button: result.button,
+            cssAssets: [...new Set([...result.cssResources, ...result.linkedCss])],
+            horizontalOverflow: result.horizontalOverflow,
+            uncaught: result.uncaught,
+            failedCodeRequests: result.failedCodeRequests
+        }, null, 2));
+    } finally {
+        chrome.kill();
+        await staticServer.close().catch(() => {});
+        await rm(profilePath, { recursive: true, force: true }).catch(() => {});
+    }
+}
+
+main().catch(error => {
+    console.error('Geo Go repository-root static smoke test: FAIL');
+    console.error(error.stack || error);
+    process.exitCode = 1;
+});
