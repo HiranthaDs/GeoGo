@@ -89,6 +89,8 @@ export function normalizeMember(member = {}, defaults = {}) {
 export function mergeMembers(...memberLists) {
     const merged = new Map();
 
+    // Cloud and nearby channels can describe the same person concurrently.
+    // Active membership and host authority must survive a stale channel update.
     memberLists.flat().filter(Boolean).forEach(candidate => {
         const member = normalizeMember(candidate);
         const key = getMemberKey(member);

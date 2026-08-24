@@ -1,4 +1,5 @@
 function stableToken(value, { lowercase = true } = {}) {
+    // The readable prefix aids diagnostics; the hash reduces namespace collisions.
     const input = String(value || '').trim();
     const normalized = lowercase ? input.toLowerCase() : input;
     let hash = 2166136261;

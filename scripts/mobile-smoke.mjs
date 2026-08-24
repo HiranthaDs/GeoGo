@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 
+// Runs the real Vite UI in headless Chromium at representative phone widths.
+// Browser APIs and third-party routes are mocked for deterministic, offline CI.
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHROME_CANDIDATES = [
     process.env.CHROME_PATH,
@@ -135,6 +137,8 @@ class CdpSession {
 }
 
 function browserMocks() {
+    // Installed before page code so geolocation, speech, notifications, and shop
+    // discovery follow production paths without permissions or external latency.
     return String.raw`
         (() => {
             const userLat = 6.9271;
@@ -242,15 +246,21 @@ function browserMocks() {
                 value: {
                     watchPosition(success) {
                         const id = watchSequence++;
-                        const timer = setTimeout(() => success({
-                            coords: { latitude: userLat, longitude: userLng, accuracy: 5 },
-                            timestamp: Date.now()
-                        }), 40);
-                        watchTimers.set(id, timer);
+                        const timers = [
+                            setTimeout(() => success({
+                                coords: { latitude: userLat + 0.02, longitude: userLng, accuracy: 5 },
+                                timestamp: Date.now()
+                            }), 40),
+                            setTimeout(() => success({
+                                coords: { latitude: userLat, longitude: userLng, accuracy: 5 },
+                                timestamp: Date.now()
+                            }), 90)
+                        ];
+                        watchTimers.set(id, timers);
                         return id;
                     },
                     clearWatch(id) {
-                        clearTimeout(watchTimers.get(id));
+                        (watchTimers.get(id) || []).forEach(timer => clearTimeout(timer));
                         watchTimers.delete(id);
                     }
                 }
@@ -313,11 +323,25 @@ function browserMocks() {
             const realFetch = window.fetch.bind(window);
             window.fetch = async (input, init) => {
                 const url = String(input?.url || input);
-                if (url.includes('overpass-api.de')) {
+                if (url.includes('overpass')) {
                     window.__mockedRequests.push('overpass');
-                    return new Response(JSON.stringify({ elements: [] }), {
-                        status: 200,
-                        headers: { 'content-type': 'application/json' }
+                    return new Promise((resolve, reject) => {
+                        const timer = setTimeout(() => resolve(new Response(JSON.stringify({
+                            elements: shops.map((shop, index) => ({
+                                type: 'node',
+                                id: index + 1,
+                                lat: shop.lat,
+                                lon: shop.lon,
+                                tags: { ...shop.tags, name: shop.name }
+                            }))
+                        }), {
+                            status: 200,
+                            headers: { 'content-type': 'application/json' }
+                        })), 1800);
+                        init?.signal?.addEventListener('abort', () => {
+                            clearTimeout(timer);
+                            reject(new DOMException('Aborted', 'AbortError'));
+                        }, { once: true });
                     });
                 }
                 if (url.includes('router.project-osrm.org')) {
@@ -466,7 +490,7 @@ async function runViewport({ browserPort, appUrl, viewport }) {
         const mapOverflowBefore = await inspectOverflow(session);
         invariant(!mapOverflowBefore.horizontalOverflow, `${viewport.label}: Map shell overflows horizontally before tracking (${JSON.stringify(mapOverflowBefore)}).`);
 
-        await session.evaluate(`document.querySelector('#start-btn').click()`);
+        await session.evaluate(`window.__radarStartedAt = performance.now(); document.querySelector('#start-btn').click()`);
         await waitFor(
             session,
             `document.querySelector('#status-text')?.textContent.includes('matching shops within 500m')`,
@@ -506,7 +530,8 @@ async function runViewport({ browserPort, appUrl, viewport }) {
                     actionPressed: document.querySelector('#shopping-presence-action')?.getAttribute('aria-pressed')
                 },
                 speechCount: window.__spoken.length,
-                notificationCount: window.__notifications.length
+                notificationCount: window.__notifications.length,
+                alertLatencyMs: Math.round(performance.now() - window.__radarStartedAt)
             };
         })()`, 'voice and foreground shop alert');
 
@@ -516,6 +541,7 @@ async function runViewport({ browserPort, appUrl, viewport }) {
         invariant(/Milk/i.test(discovery.alertBody) && /Bread/i.test(discovery.alertBody), `${viewport.label}: foreground alert omitted matching list items.`);
         invariant(discovery.alertRect.height <= 64 && discovery.alertRect.left >= 3 && discovery.alertRect.right <= viewport.width - 3, `${viewport.label}: nearby alert is too large or clipped (${JSON.stringify(discovery.alertRect)}).`);
         invariant(discovery.notifications.some(notification => /Shop found: Alpha Supermarket/i.test(notification.title)), `${viewport.label}: no immediate system shop notification was sent.`);
+        invariant(discovery.alertLatencyMs < 1000, `${viewport.label}: shop alert waited for the slow map refresh (${discovery.alertLatencyMs}ms).`);
         invariant(discovery.vibrations.length > 0, `${viewport.label}: foreground discovery did not request vibration.`);
         invariant(discovery.nearbyCards === 2, `${viewport.label}: expected 2 shop cards inside 500m, received ${discovery.nearbyCards}.`);
         invariant(discovery.radarButton.pressed === 'true' && /Stop live radar/i.test(discovery.radarButton.label), `${viewport.label}: live radar button did not switch to its active stop state.`);
@@ -708,6 +734,7 @@ async function runViewport({ browserPort, appUrl, viewport }) {
                 lifetimeActivityDeviceLabels: [...document.querySelectorAll('[data-lifetime-activity] [data-device-label]')].map(node => node.textContent.trim()),
                 lifetimePurchaseCopy: document.querySelector('[data-lifetime-purchases]')?.textContent || '',
                 lifetimePurchaseDeviceLabels: [...document.querySelectorAll('[data-lifetime-purchases] [data-device-label]')].map(node => node.textContent.trim()),
+                hasSevenDayRange: Boolean(document.querySelector('[data-analytics-range="7d"]')),
                 hasItemFilter: Boolean(document.querySelector('[data-analytics-item-filter]')),
                 structuredFilterCount: document.querySelectorAll('[data-analytics-filter]').length
             };
@@ -722,7 +749,13 @@ async function runViewport({ browserPort, appUrl, viewport }) {
         invariant(analytics.recentDeviceLabels.length === analytics.recentPurchaseRows && analytics.recentDeviceLabels.includes('Unknown device') && analytics.recentDeviceLabels.includes('Android phone') && analytics.recentDeviceLabels.includes('iPhone'), `${viewport.label}: Recent purchases is missing captured or legacy-fallback device labels (${JSON.stringify(analytics)}).`);
         invariant(analytics.lifetimeActivityDeviceLabels.length === analytics.lifetimeEvents && analytics.lifetimeActivityDeviceLabels.includes('Android phone'), `${viewport.label}: Lifetime room activity is missing device-identity labels (${JSON.stringify(analytics)}).`);
         invariant(analytics.lifetimePurchaseDeviceLabels.length === analytics.lifetimePurchases && analytics.lifetimePurchaseDeviceLabels.includes('Unknown device') && analytics.lifetimePurchaseDeviceLabels.includes('Android phone') && analytics.lifetimePurchaseDeviceLabels.includes('iPhone'), `${viewport.label}: Lifetime purchase history is missing captured or legacy-fallback device labels (${JSON.stringify(analytics)}).`);
+        invariant(analytics.hasSevenDayRange, `${viewport.label}: Analytics is missing the 7-day date filter.`);
         invariant(analytics.hasItemFilter && analytics.structuredFilterCount === 2, `${viewport.label}: item, category, or shopper analytics filters are missing (${JSON.stringify(analytics)}).`);
+
+        await session.evaluate(`document.querySelector('[data-analytics-range="7d"]')?.click()`);
+        await waitFor(session, `document.querySelector('[data-analytics-range="7d"]')?.getAttribute('aria-pressed') === 'true'`, '7-day Analytics range');
+        await session.evaluate(`document.querySelector('[data-analytics-range="30d"]')?.click()`);
+        await waitFor(session, `document.querySelector('[data-analytics-range="30d"]')?.getAttribute('aria-pressed') === 'true'`, 'default 30-day Analytics range');
 
         await session.evaluate(`(() => {
             const input = document.querySelector('[data-analytics-item-filter]');
@@ -931,9 +964,52 @@ async function runViewport({ browserPort, appUrl, viewport }) {
             const alternate = document.querySelector('#confirm-modal-alternate');
             const confirm = document.querySelector('#confirm-modal-ok');
             if (modal?.classList.contains('pointer-events-none') || alternate?.classList.contains('hidden')) return null;
-            return { alternate: alternate.textContent.trim(), confirm: confirm.textContent.trim() };
+            const cancel = document.querySelector('#confirm-modal-cancel');
+            const content = document.querySelector('#confirm-modal-content');
+            const toRect = element => {
+                const rect = element.getBoundingClientRect();
+                return { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left, width: rect.width, height: rect.height };
+            };
+            return {
+                alternate: alternate.textContent.trim(),
+                confirm: confirm.textContent.trim(),
+                cancel: cancel.textContent.trim(),
+                buttons: [cancel, alternate, confirm].map(toRect),
+                content: toRect(content)
+            };
         })()`, 'Complete Item choices');
-        invariant(completionChoices.alternate === 'Cannot find' && completionChoices.confirm === 'Bought', `${viewport.label}: Complete Item dialog is missing Bought or Cannot find (${JSON.stringify(completionChoices)}).`);
+        invariant(completionChoices.cancel === 'Cancel' && completionChoices.alternate === 'Cannot find' && completionChoices.confirm === 'Bought', `${viewport.label}: Complete Item dialog is missing Cancel, Bought, or Cannot find (${JSON.stringify(completionChoices)}).`);
+        invariant(completionChoices.buttons.every(button => button.height >= 48 && button.left >= completionChoices.content.left && button.right <= completionChoices.content.right), `${viewport.label}: Complete Item actions are too small or extend outside the dialog (${JSON.stringify(completionChoices)}).`);
+        invariant(completionChoices.buttons.every((button, index, buttons) => index === 0 || button.top >= buttons[index - 1].bottom), `${viewport.label}: Complete Item actions overlap or wrap unevenly (${JSON.stringify(completionChoices)}).`);
+
+        await session.send('Emulation.setDeviceMetricsOverride', {
+            width: 640,
+            height: 568,
+            deviceScaleFactor: 2,
+            mobile: true,
+            screenWidth: 640,
+            screenHeight: 568
+        });
+        await delay(80);
+        const landscapeChoices = await session.evaluate(`(() => {
+            const content = document.querySelector('#confirm-modal-content').getBoundingClientRect();
+            const buttons = ['#confirm-modal-cancel', '#confirm-modal-alternate', '#confirm-modal-ok'].map(selector => {
+                const rect = document.querySelector(selector).getBoundingClientRect();
+                return { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left, height: rect.height };
+            });
+            return { content: { left: content.left, right: content.right, width: content.width }, buttons };
+        })()`);
+        invariant(landscapeChoices.content.width >= 440 && landscapeChoices.buttons.every(button => button.height >= 48 && button.left >= landscapeChoices.content.left && button.right <= landscapeChoices.content.right), `${viewport.label}: Complete Item landscape actions do not fit their dialog (${JSON.stringify(landscapeChoices)}).`);
+        invariant(landscapeChoices.buttons.every((button, index, buttons) => index === 0 || (Math.abs(button.top - buttons[0].top) < 1 && button.left >= buttons[index - 1].right)), `${viewport.label}: Complete Item landscape actions wrap or overlap (${JSON.stringify(landscapeChoices)}).`);
+        await session.send('Emulation.setDeviceMetricsOverride', {
+            width: viewport.width,
+            height: viewport.height,
+            deviceScaleFactor: 2,
+            mobile: true,
+            screenWidth: viewport.width,
+            screenHeight: viewport.height
+        });
+        await delay(80);
         await session.evaluate(`document.querySelector('#confirm-modal-alternate')?.click()`);
         const cannotFind = await waitFor(session, `(() => {
             const row = document.querySelector('[data-cart-item-id="1"]');

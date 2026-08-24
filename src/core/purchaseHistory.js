@@ -11,6 +11,8 @@ function purchaseTime(value) {
 export function purchaseRecordsFromCompletedItems(items = [], { after = 0 } = {}) {
     const clearedAt = Math.max(0, Number(after) || 0);
     const records = new Map();
+    // Completed cart items are a recovery source when a history subcollection
+    // is empty; purchaseId keeps that recovery idempotent.
     (Array.isArray(items) ? items : []).forEach(item => {
         if (!item?.completed) return;
         const boughtAt = purchaseTime(item.boughtAt);

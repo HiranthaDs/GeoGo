@@ -1,3 +1,4 @@
+// Each tag is an OpenStreetMap key/value filter used by the nearby-shop query.
 export const CATEGORIES = [
     { id: 'supermarket', name: 'Supermarket', tag: 'shop=supermarket', emoji: '🛒' },
     { id: 'convenience', name: 'Convenience Store', tag: 'shop=convenience', emoji: '🏪' },
@@ -51,6 +52,7 @@ export const CATEGORIES = [
     { id: 'atm', name: 'ATM', tag: 'amenity=atm', emoji: '🏧' }
 ];
 
+// Cache beyond the alert boundary so normal GPS drift does not force a refetch.
 export const SEARCH_RADIUS_METERS = 500; 
 export const CACHE_RADIUS_METERS = 800;
 export const APP_PREFIX = 'fr-ios26-pin-';

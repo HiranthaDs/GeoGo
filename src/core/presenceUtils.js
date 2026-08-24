@@ -43,6 +43,8 @@ function isFreshTimestamp(timestamp, now, ttlMs, futureSkewMs) {
 export function mergeShoppingDevices(...deviceLists) {
     const merged = new Map();
 
+    // Presence is last-write-wins per installation, not per member, because one
+    // person can shop from several connected devices at the same time.
     deviceLists.flat().filter(device => device && device.id).forEach(device => {
         const id = String(device.id);
         const current = merged.get(id);
@@ -227,6 +229,8 @@ export function applyShoppingDevicePresence(member, command, options = {}) {
     const receivedAt = numericTimestamp(options.now, numericTimestamp(command.updatedAt, Date.now()));
     const futureSkewMs = Number(options.futureSkewMs) || DEFAULT_SHOPPING_CLOCK_SKEW_MS;
     const requestedAt = numericTimestamp(command.updatedAt, receivedAt);
+    // Clamp client clocks to a small future window before comparing commands;
+    // otherwise one incorrect clock could suppress valid updates indefinitely.
     const now = Math.min(requestedAt, receivedAt + futureSkewMs);
     const ttlMs = Number(options.ttlMs) || DEFAULT_SHOPPING_PRESENCE_TTL_MS;
     const maxDevices = Number(options.maxDevices) || 12;
@@ -234,6 +238,7 @@ export function applyShoppingDevicePresence(member, command, options = {}) {
     const devices = normalizeShoppingDevices(member, now, maxDevices);
     const existingDevice = devices.find(device => device.id === deviceId);
 
+    // Ignore delayed relays after a newer command for the same device landed.
     if (existingDevice && existingDevice.updatedAt > now) {
         return { changed: false, member };
     }

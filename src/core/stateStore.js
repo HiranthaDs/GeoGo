@@ -65,6 +65,8 @@ export function setFamilyMembers(members) {
 }
 
 function refreshMergedMembers() {
+    // Keep channel-specific rosters intact, then derive one hybrid roster for
+    // consumers that should not render a person twice.
     state.familyMembers = mergeMembers(state.cloudMembers, state.localMembers);
     if (state.onFamilyUpdate) state.onFamilyUpdate();
 }
@@ -223,6 +225,7 @@ function historyTimestamp(record) {
 
 function mergeHistoryRecords(currentRecords = [], incomingRecords = []) {
     const records = new Map();
+    // Merge by stable identity; event time wins, then later input breaks a tie.
     [...currentRecords, ...incomingRecords].filter(Boolean).forEach(record => {
         const recordTime = historyTimestamp(record);
         if (state.historyClearedAt && recordTime <= state.historyClearedAt) return;
@@ -239,6 +242,8 @@ function mergeHistoryRecords(currentRecords = [], incomingRecords = []) {
 
 export function setHistoryClearedAt(at, { clearOlder = true, replace = false } = {}) {
     const timestamp = Math.max(0, Number(at) || 0);
+    // Within one hydrated scope the cutoff is monotonic; replace is reserved for
+    // loading a different scope's independently stored cutoff.
     if (!replace && timestamp < Number(state.historyClearedAt || 0)) return false;
     state.historyClearedAt = timestamp;
     if (clearOlder && timestamp) {

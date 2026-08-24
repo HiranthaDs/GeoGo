@@ -25,6 +25,7 @@ export function showToast(message, options = {}) {
         iconElement.dataset.iconRendered = 'false';
     }
     container.classList.remove('opacity-0', 'modal-enter', 'translate-y-2');
+    // One shared toast is reused; the latest message owns its dismissal deadline.
     clearTimeout(toastTimer);
     const duration = options.detail ? 5200 : 3800;
     toastTimer = setTimeout(() => container.classList.add('opacity-0', 'modal-enter', 'translate-y-2'), duration);
@@ -134,6 +135,7 @@ export function showInviteModal() {
         return true;
     }
 
+    // Preserve focus across the modal lifecycle for keyboard users.
     inviteOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (input) input.value = '';
     if (nameInput) nameInput.value = '';
@@ -172,28 +174,53 @@ export function closeInviteModal() {
 export function showConfirmModal(title, message, onConfirm, onCancel, options = {}) {
     const modal = document.getElementById('confirm-modal');
     const content = document.getElementById('confirm-modal-content');
+    const actions = document.getElementById('confirm-modal-actions');
     const okButton = document.getElementById('confirm-modal-ok');
     const cancelButton = document.getElementById('confirm-modal-cancel');
     const alternateButton = document.getElementById('confirm-modal-alternate');
     const titleElement = document.getElementById('confirm-modal-title');
     const messageElement = document.getElementById('confirm-modal-message');
-    if (!modal || !content || !okButton || !cancelButton || !alternateButton || !titleElement || !messageElement) return false;
+    if (!modal || !content || !actions || !okButton || !cancelButton || !alternateButton || !titleElement || !messageElement) return false;
 
     titleElement.textContent = title;
     messageElement.textContent = message;
+    // The modal is reused globally; cloning guarantees callbacks from prior uses are gone.
     const newOkButton = okButton.cloneNode(true);
     const newCancelButton = cancelButton.cloneNode(true);
     const newAlternateButton = alternateButton.cloneNode(true);
     okButton.replaceWith(newOkButton);
     cancelButton.replaceWith(newCancelButton);
     alternateButton.replaceWith(newAlternateButton);
-    newOkButton.textContent = options.confirmLabel || 'Confirm';
-    newOkButton.classList.toggle('!bg-error', options.destructive === true);
     const hasAlternate = Boolean(options.alternateLabel && typeof options.onAlternate === 'function');
-    newAlternateButton.textContent = options.alternateLabel || 'Alternative';
+    const setButtonContent = (button, label, iconName = '') => {
+        const labelElement = document.createElement('span');
+        labelElement.textContent = label;
+        if (!iconName) {
+            button.replaceChildren(labelElement);
+            return;
+        }
+        const iconElement = document.createElement('span');
+        iconElement.className = 'material-symbols-outlined text-[19px]';
+        iconElement.setAttribute('aria-hidden', 'true');
+        iconElement.textContent = iconName;
+        button.replaceChildren(iconElement, labelElement);
+    };
+
+    actions.dataset.hasAlternate = String(hasAlternate);
+    content.dataset.hasAlternate = String(hasAlternate);
+    setButtonContent(newCancelButton, options.cancelLabel || 'Cancel', hasAlternate ? 'close' : '');
+    setButtonContent(
+        newOkButton,
+        options.confirmLabel || 'Confirm',
+        options.confirmIcon || (options.destructive === true ? 'delete' : 'check_circle')
+    );
+    setButtonContent(
+        newAlternateButton,
+        options.alternateLabel || 'Alternative',
+        options.alternateIcon || 'search_off'
+    );
+    newOkButton.classList.toggle('!bg-error', options.destructive === true);
     newAlternateButton.classList.toggle('hidden', !hasAlternate);
-    newAlternateButton.classList.toggle('!bg-amber-100', hasAlternate);
-    newAlternateButton.classList.toggle('!text-amber-900', hasAlternate);
 
     const close = () => {
         content.classList.replace('scale-100', 'scale-95');
@@ -261,6 +288,7 @@ export function showProximityModal(storeName, userLat, userLng, storeLat, storeL
     dismissButton.onclick = close;
     mapButton.onclick = () => {
         close();
+        // Route state persists while the shared map container moves to the Map view.
         window.location.hash = '#map';
         if ([userLat, userLng, storeLat, storeLng].every(value => value !== undefined)) {
             drawRoute(userLat, userLng, storeLat, storeLng, {
@@ -319,6 +347,7 @@ export function showStoreSelectorModal(stores, onSelect, { selectedStoreId = nul
         list.appendChild(row);
     });
 
+    // Selection, Escape, and dismissal can race during the closing transition.
     let closed = false;
     const close = () => {
         if (closed) return;

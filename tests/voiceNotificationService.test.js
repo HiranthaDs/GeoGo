@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 function installBrowserSpeechMocks() {
     const storage = new Map();
     const spoken = [];
+    let cancelCount = 0;
     class MockUtterance {
         constructor(text) {
             this.text = text;
@@ -22,7 +23,7 @@ function installBrowserSpeechMocks() {
     const speechSynthesis = {
         getVoices: () => voices,
         speak: utterance => spoken.push(utterance),
-        cancel: () => {},
+        cancel: () => { cancelCount += 1; },
         resume: () => {},
         addEventListener: () => {}
     };
@@ -42,7 +43,10 @@ function installBrowserSpeechMocks() {
         SpeechSynthesisUtterance: MockUtterance,
         dispatchEvent: () => true
     };
-    return { spoken };
+    return {
+        spoken,
+        getCancelCount: () => cancelCount
+    };
 }
 
 test('female voice is preferred and activation is confirmed on speech start', async () => {
@@ -102,4 +106,63 @@ test('shop discovery immediately names the shop, distance, and matching items', 
     assert.equal(spoken[0].voice.name, 'Microsoft Zira');
     spoken[0].onstart();
     spoken[0].onend();
+});
+
+test('disabled voice preferences prevent automatic store announcements', async () => {
+    const { spoken } = installBrowserSpeechMocks();
+    const voice = await import(`../src/services/voiceNotificationService.js?test=${Date.now()}-disabled`);
+
+    voice.setVoiceNotificationsEnabled(false);
+    const result = voice.announceShopFound({
+        name: 'Silent Market',
+        distance: 75,
+        buyableItems: [{ name: 'Milk' }]
+    });
+
+    assert.equal(result.accepted, false);
+    assert.equal(result.reason, 'disabled');
+    assert.equal(spoken.length, 0);
+    assert.equal(voice.getVoiceNotificationState().hasPendingReminder, false);
+});
+
+test('shop discovery preempts activation and ignores stale activation callbacks', async () => {
+    const { spoken, getCancelCount } = installBrowserSpeechMocks();
+    const voice = await import(`../src/services/voiceNotificationService.js?test=${Date.now()}-preempt`);
+
+    const activation = voice.activateVoiceNotifications();
+    assert.equal(activation.accepted, true);
+    assert.equal(spoken.length, 1);
+    const activationUtterance = spoken[0];
+
+    const discovery = voice.announceShopFound({
+        name: 'Priority Market',
+        distance: 42,
+        buyableItems: [{ name: 'Bread' }]
+    });
+
+    assert.equal(discovery.accepted, true);
+    assert.equal(getCancelCount(), 1);
+    assert.equal(spoken.length, 2);
+    assert.equal(voice.getVoiceNotificationState().status, 'queued');
+    assert.equal(voice.getVoiceNotificationState().hasPendingReminder, true);
+
+    activationUtterance.onstart();
+    activationUtterance.onerror({ error: 'interrupted' });
+    assert.equal(voice.getVoiceNotificationState().status, 'queued');
+    assert.equal(voice.getVoiceNotificationState().hasPendingReminder, true);
+
+    const discoveryUtterance = spoken[1];
+    discoveryUtterance.onstart();
+    assert.equal(voice.getVoiceNotificationState().status, 'speaking');
+    assert.equal(voice.getVoiceNotificationState().hasPendingReminder, false);
+
+    activationUtterance.onend();
+    assert.equal(voice.getVoiceNotificationState().status, 'speaking');
+
+    discoveryUtterance.onend();
+    assert.equal(voice.getVoiceNotificationState().status, 'ready');
+
+    const reactivation = voice.activateVoiceNotifications();
+    assert.equal(reactivation.reason, 'already-active');
+    assert.equal(spoken.length, 2);
 });

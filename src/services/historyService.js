@@ -50,6 +50,8 @@ function scheduleHistoryRetry(scope, roomId) {
 }
 
 function getHistoryScope() {
+    // Persist each account-room pair separately so signing out or switching
+    // rooms cannot expose another scope's history or pending writes.
     if (state.syncMode === 'CLOUD' && state.currentCloudRoomId) {
         const account = normalizeEmail(state.globalUserContext.email) || String(state.globalUserContext.uid || 'anonymous');
         return `cloud-${state.currentCloudRoomId}-${account}`;
@@ -148,6 +150,8 @@ export async function flushLifetimeHistoryOutbox() {
     if (state.syncMode !== 'CLOUD' || !state.currentCloudRoomId) return true;
     const roomId = state.currentCloudRoomId;
     const scope = getHistoryScope();
+    // A scope-level single flight preserves queue order and prevents two online
+    // events from uploading the same record concurrently.
     if (flushesByScope.has(scope)) return flushesByScope.get(scope);
 
     const flush = (async () => {
@@ -231,6 +235,8 @@ export async function loadLifetimeHistory({ forceCloud = false } = {}) {
             fetchAnalyticsData(roomId),
             fetchActivityData(roomId)
         ]);
+        // Ignore a response started for an account or room that is no longer
+        // active by the time Firestore returns.
         if (loadEpoch !== historyLoadEpoch || state.currentCloudRoomId !== roomId || getHistoryScope() !== scope) {
             return { analytics: [...state.analyticsRecords], activity: [...state.activityRecords] };
         }
@@ -337,6 +343,8 @@ export async function clearLifetimeHistory() {
     }
     const clearedAt = Date.now();
     if (state.syncMode === 'CLOUD') {
+        // Publish the cutoff before local removal. Listeners can then reject old
+        // records even if physical subcollection cleanup is interrupted.
         const cleared = await clearCloudLifetimeHistory(clearedAt);
         if (!cleared) return false;
     }

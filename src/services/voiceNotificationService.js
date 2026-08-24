@@ -18,11 +18,14 @@ const FEMALE_VOICE_NAME_HINTS = [
 
 let preferences = loadPreferences();
 let availableVoices = [];
-let activeUtterances = new Set();
+let activeSpeech = null;
+let speechGeneration = 0;
 let pendingReminder = null;
 let reminderSequence = 0;
 let activationPending = false;
 let activationConfirmed = false;
+const DEFAULT_START_WATCHDOG_MS = 8000;
+const PRIORITY_START_WATCHDOG_MS = 2000;
 let voiceState = {
     status: preferences.enabled ? 'idle' : 'disabled',
     message: preferences.enabled ? 'Voice is ready to initialize.' : 'Voice reminders are off.',
@@ -192,8 +195,14 @@ export function setVoiceNotificationsEnabled(enabled) {
     savePreferences();
 
     if (!preferences.enabled && isVoiceNotificationSupported()) {
-        window.speechSynthesis.cancel();
-        activeUtterances.clear();
+        if (activeSpeech) {
+            clearTimeout(activeSpeech.startWatchdog);
+            activeSpeech.superseded = true;
+            activeSpeech = null;
+            speechGeneration += 1;
+            window.speechSynthesis.cancel();
+        }
+        pendingReminder = null;
         activationPending = false;
         activationConfirmed = false;
         updateVoiceState('disabled', 'Voice reminders are off.');
@@ -269,13 +278,13 @@ export function buildShopDiscoveryAnnouncement(storeName, buyableItems = [], {
 export function speakVoiceNotification(message, {
     force = false,
     kind = 'notification',
-    rememberOnFailure = false
+    rememberOnFailure = false,
+    priority = false,
+    manual = false
 } = {}) {
     const safeMessage = normalizeText(message);
     if (!safeMessage) return { accepted: false, reason: 'empty' };
 
-    const reminderId = rememberOnFailure ? ++reminderSequence : null;
-    if (rememberOnFailure) pendingReminder = { id: reminderId, message: safeMessage, kind, queued: false };
     if (!isVoiceNotificationSupported()) {
         updateVoiceState('unsupported', 'This browser does not support voice synthesis.');
         return { accepted: false, reason: 'unsupported' };
@@ -285,38 +294,96 @@ export function speakVoiceNotification(message, {
         return { accepted: false, reason: 'disabled' };
     }
 
+    const shouldSupersede = priority || manual;
+    if (activeSpeech && !shouldSupersede) {
+        return { accepted: false, reason: 'busy' };
+    }
+
+    const reminderId = rememberOnFailure ? ++reminderSequence : null;
+    if (rememberOnFailure) {
+        pendingReminder = {
+            id: reminderId,
+            message: safeMessage,
+            kind,
+            priority,
+            manual,
+            queued: false
+        };
+    }
+
+    let speech = null;
     try {
+        if (activeSpeech && shouldSupersede) {
+            const supersededSpeech = activeSpeech;
+            clearTimeout(supersededSpeech.startWatchdog);
+            supersededSpeech.superseded = true;
+            activeSpeech = null;
+            if (
+                !supersededSpeech.started
+                && supersededSpeech.reminderId
+                && pendingReminder?.id === supersededSpeech.reminderId
+            ) {
+                pendingReminder.queued = false;
+            }
+            if (supersededSpeech.kind === 'activation' && !supersededSpeech.started) {
+                activationPending = false;
+                activationConfirmed = false;
+            }
+            window.speechSynthesis.cancel();
+        }
+
         const { utterance, voice } = createUtterance(safeMessage);
         const voiceName = voice?.name || 'device default voice';
-        let started = false;
-        let startWatchdog = null;
+        // Event callbacks from canceled utterances can arrive late. A generation
+        // token ensures they cannot overwrite the state of newer priority speech.
+        const token = ++speechGeneration;
+        speech = {
+            token,
+            utterance,
+            kind,
+            reminderId,
+            started: false,
+            superseded: false,
+            startWatchdog: null
+        };
 
-        activeUtterances.add(utterance);
+        activeSpeech = speech;
         updateVoiceState('queued', 'Voice reminder queued.', { voiceName });
 
         utterance.onstart = () => {
-            started = true;
-            clearTimeout(startWatchdog);
-            if (kind === 'activation') {
-                activationPending = false;
-                activationConfirmed = true;
-            }
+            speech.started = true;
+            clearTimeout(speech.startWatchdog);
+            if (speech.superseded || activeSpeech?.token !== token) return;
+            // Any successfully started utterance confirms that this browser
+            // session can speak; a later radar start need not play the primer.
+            activationPending = false;
+            activationConfirmed = true;
             if (rememberOnFailure && pendingReminder?.id === reminderId) pendingReminder = null;
             updateVoiceState('speaking', 'Speaking now.', { voiceName });
         };
 
         utterance.onend = () => {
-            clearTimeout(startWatchdog);
-            activeUtterances.delete(utterance);
+            clearTimeout(speech.startWatchdog);
+            if (speech.superseded || activeSpeech?.token !== token) return;
+            activeSpeech = null;
             if (kind === 'activation') activationPending = false;
-            if (activeUtterances.size === 0) {
-                updateVoiceState('ready', 'Voice reminders are ready.', { voiceName });
+            if (!speech.started) {
+                if (rememberOnFailure && pendingReminder?.id === reminderId) {
+                    pendingReminder.queued = false;
+                }
+                updateVoiceState('error', 'Voice ended before playback started.', {
+                    error: 'ended-before-start',
+                    voiceName
+                });
+                return;
             }
+            updateVoiceState('ready', 'Voice reminders are ready.', { voiceName });
         };
 
         utterance.onerror = event => {
-            clearTimeout(startWatchdog);
-            activeUtterances.delete(utterance);
+            clearTimeout(speech.startWatchdog);
+            if (speech.superseded || activeSpeech?.token !== token) return;
+            activeSpeech = null;
             if ((event.error === 'canceled' || event.error === 'interrupted') && !preferences.enabled) {
                 if (kind === 'activation') activationPending = false;
                 updateVoiceState('disabled', 'Voice reminders are off.');
@@ -335,9 +402,11 @@ export function speakVoiceNotification(message, {
             });
         };
 
-        startWatchdog = setTimeout(() => {
-            if (started) return;
-            activeUtterances.delete(utterance);
+        // Some mobile engines accept speak() but emit neither start nor error.
+        // The watchdog releases the queue and leaves the reminder retryable.
+        speech.startWatchdog = setTimeout(() => {
+            if (speech.started || speech.superseded || activeSpeech?.token !== token) return;
+            activeSpeech = null;
             if (kind === 'activation') {
                 activationPending = false;
                 activationConfirmed = false;
@@ -345,20 +414,18 @@ export function speakVoiceNotification(message, {
             if (rememberOnFailure && pendingReminder?.id === reminderId) {
                 pendingReminder.queued = false;
             }
-            if (activeUtterances.size === 0 && typeof window.speechSynthesis.cancel === 'function') {
+            if (typeof window.speechSynthesis.cancel === 'function') {
                 window.speechSynthesis.cancel();
             }
             updateVoiceState('error', 'Voice did not start. Tap the screen to retry.', {
                 error: 'start-timeout',
                 voiceName
             });
-        }, 8000);
+        }, shouldSupersede ? PRIORITY_START_WATCHDOG_MS : DEFAULT_START_WATCHDOG_MS);
 
         if (typeof window.speechSynthesis.resume === 'function') {
             window.speechSynthesis.resume();
         }
-        // speak() already queues utterances. Avoid cancel/timer races that lose
-        // mobile browser user activation.
         window.speechSynthesis.speak(utterance);
         if (rememberOnFailure && pendingReminder?.id === reminderId) {
             pendingReminder.queued = true;
@@ -366,7 +433,14 @@ export function speakVoiceNotification(message, {
 
         return { accepted: true, reason: null, voiceName };
     } catch (error) {
-        if (rememberOnFailure) pendingReminder = { message: safeMessage, kind };
+        if (speech) {
+            clearTimeout(speech.startWatchdog);
+            speech.superseded = true;
+            if (activeSpeech?.token === speech.token) activeSpeech = null;
+        }
+        if (rememberOnFailure && pendingReminder?.id === reminderId) {
+            pendingReminder.queued = false;
+        }
         updateVoiceState('error', 'Voice synthesis failed to initialize.', {
             error: error.message
         });
@@ -381,7 +455,9 @@ export function flushPendingVoiceNotification() {
     const reminder = { ...pendingReminder };
     return speakVoiceNotification(reminder.message, {
         kind: reminder.kind,
-        rememberOnFailure: true
+        rememberOnFailure: true,
+        priority: reminder.priority,
+        manual: reminder.manual
     });
 }
 
@@ -393,18 +469,25 @@ export function activateVoiceNotifications() {
     if (!preferences.enabled) return { accepted: false, reason: 'disabled' };
     refreshAvailableVoices();
 
+    if (typeof window.speechSynthesis.resume === 'function') {
+        window.speechSynthesis.resume();
+    }
+
     if (pendingReminder) return flushPendingVoiceNotification();
     if (activationConfirmed) return { accepted: false, reason: 'already-active' };
     if (activationPending) return { accepted: false, reason: 'activation-pending' };
 
     activationPending = true;
-    return speakVoiceNotification('Voice alerts ready.', { kind: 'activation' });
+    const result = speakVoiceNotification('Voice alerts ready.', { kind: 'activation', force: true });
+    if (!result.accepted) activationPending = false;
+    return result;
 }
 
 export function announceNearbyStore(storeName, buyableItems = []) {
     return speakVoiceNotification(buildProximityAnnouncement(storeName, buyableItems), {
         kind: 'store-reminder',
-        rememberOnFailure: true
+        rememberOnFailure: true,
+        priority: true
     });
 }
 
@@ -415,14 +498,15 @@ export function announceShopFound(store, additionalShopCount = 0) {
         { distance: store?.distance, additionalShopCount }
     ), {
         kind: 'shop-discovery',
-        rememberOnFailure: true
+        rememberOnFailure: true,
+        priority: true
     });
 }
 
 export function previewVoiceNotification() {
     return speakVoiceNotification(
         'This is your Geo Go shopping voice. Nearby store and shopping reminders are working.',
-        { kind: 'preview' }
+        { kind: 'preview', manual: true }
     );
 }
 
@@ -437,9 +521,11 @@ if (isVoiceNotificationSupported()) {
 
 if (typeof document !== 'undefined') {
     const retryPendingSpeech = () => {
-        if (!pendingReminder || pendingReminder.queued || !preferences.enabled || activeUtterances.size > 0) return;
+        if (!pendingReminder || pendingReminder.queued || !preferences.enabled || activeSpeech) return;
         flushPendingVoiceNotification();
     };
+    // A user gesture or foreground transition can unlock speech that the
+    // browser rejected while the page was backgrounded.
     document.addEventListener('pointerdown', retryPendingSpeech, { capture: true });
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') retryPendingSpeech();

@@ -7,6 +7,8 @@ export function canBuyItemAtStore(itemCategory, storeCategory) {
     if (!itemCategory || !storeCategory) return false;
     if (itemCategory === storeCategory) return true;
     if (itemCategory === 'supermarket' && storeCategory === 'convenience') return true;
+    // A supermarket is treated as an umbrella for food categories, while
+    // specialist shops still require an exact category match.
     return storeCategory === 'supermarket' && SUPERMARKET_CATEGORIES.has(itemCategory);
 }
 

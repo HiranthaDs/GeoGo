@@ -18,6 +18,7 @@ let chartConstructorPromise = null;
 
 function loadChartConstructor() {
     if (!chartConstructorPromise) {
+        // Keep charts off the initial bundle and share one loader across rerenders.
         chartConstructorPromise = import('chart.js/auto')
             .then(module => module.default || module.Chart)
             .catch(error => {
@@ -34,6 +35,7 @@ function destroyCharts() {
 }
 
 export function renderAnalytics() {
+    // The sequence identifies this route instance across asynchronous history loads.
     renderSequence += 1;
     destroyCharts();
 
@@ -65,6 +67,7 @@ export function renderAnalytics() {
 
     const sequence = renderSequence;
     const handleLiveHistory = () => {
+        // Cloud/local sync can emit bursts; render the settled history once.
         clearTimeout(container._liveHistoryTimer);
         container._liveHistoryTimer = setTimeout(() => renderCurrentLifetimeState(container), 120);
     };
@@ -74,6 +77,7 @@ export function renderAnalytics() {
     window.addEventListener('lifetime-history-updated', handleLiveHistory);
     window.addEventListener('room-sync-health-changed', handleRoomSyncHealth);
     window.addEventListener('hashchange', () => {
+        // Global listeners and Chart canvases must not retain an unmounted route.
         if (Number(container.dataset.analyticsView) === sequence) {
             clearTimeout(container._analyticsItemFilterTimer);
             clearTimeout(container._liveHistoryTimer);
@@ -191,6 +195,7 @@ async function loadAnalyticsData(container, sequence, forceRefresh = false) {
         }
         const lifetimeHistory = await loadLifetimeHistory({ forceCloud: forceRefresh });
         const rawData = lifetimeHistory.analytics;
+        // Ignore data returned after navigation or a newer Analytics mount.
         if (!container.isConnected || Number(container.dataset.analyticsView) !== sequence) return;
 
         const records = normalizeAnalyticsRecords(rawData, CATEGORIES);
@@ -274,6 +279,7 @@ function renderDashboard(container, records, selectedRange) {
     const content = container.querySelector('[data-analytics-content]');
     if (!content) return;
 
+    // This function replaces the full dashboard subtree and then rewires its controls.
     destroyCharts();
     container._analyticsSelectedRange = selectedRange;
     container._analyticsDashboardSequence = (container._analyticsDashboardSequence || 0) + 1;
@@ -442,6 +448,7 @@ function renderDashboard(container, records, selectedRange) {
             container._analyticsFilters = { ...filters, item: input.value };
             renderDashboard(container, records, selectedRange);
             requestAnimationFrame(() => {
+                // Full rerender replaces the input, so restore typing focus explicitly.
                 const nextInput = container.querySelector('[data-analytics-item-filter]');
                 nextInput?.focus();
                 nextInput?.setSelectionRange?.(nextInput.value.length, nextInput.value.length);
@@ -457,6 +464,7 @@ function renderDashboard(container, records, selectedRange) {
     content.querySelector('[data-export-analytics]')?.addEventListener('click', () => exportAnalytics(model.records));
 
     requestAnimationFrame(() => {
+        // Canvases must be connected, and only the newest filter render may own charts.
         if (container._analyticsDashboardSequence === dashboardSequence) {
             renderCharts(
                 content,
@@ -469,6 +477,7 @@ function renderDashboard(container, records, selectedRange) {
 }
 
 function revealRequestedLifetimeActivity(content) {
+    // Dashboard stores this one-shot handoff before Analytics is mounted.
     if (sessionStorage.getItem('geoGo_openLifetimeActivity') !== 'true') return;
     sessionStorage.removeItem('geoGo_openLifetimeActivity');
     requestAnimationFrame(() => {
@@ -821,6 +830,7 @@ function renderCompactEmpty(icon, message) {
 }
 
 async function renderCharts(content, model, isCurrent) {
+    // Dynamic imports may settle after filters or routes changed; guard both boundaries.
     if (!content.isConnected || !isCurrent()) return;
 
     let ChartConstructor;
@@ -1036,6 +1046,7 @@ function exportAnalytics(records) {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
+    // Keep the object URL alive through the browser's download dispatch.
     setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 

@@ -1,8 +1,10 @@
 {
   "name": "geo-go",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "A collaborative geofenced shopping-list progressive web app.",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "scripts": {
     "dev": "vite",
     "start": "vite --host 0.0.0.0",
@@ -12,10 +14,9 @@
     "test:emulator": "firebase emulators:exec --only firestore \"node --test tests/integration/firestoreSync.emulator.mjs\"",
     "test:ui-sync": "firebase emulators:exec --only auth,firestore \"node scripts/room-presence-ui-smoke.mjs\"",
     "smoke:mobile": "node scripts/mobile-smoke.mjs",
+    "smoke:netlify": "node scripts/static-smoke.mjs --dist-root",
     "smoke:static": "node scripts/static-smoke.mjs"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {

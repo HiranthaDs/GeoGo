@@ -6,8 +6,14 @@ import os from 'node:os';
 import process from 'node:process';
 import { spawn } from 'node:child_process';
 
+// Browser-level deployment smoke test. Default mode serves the repository root
+// to exercise the compiled fallback; --dist-root mirrors Netlify's publish root.
 const ROOT = resolve(import.meta.dirname, '..');
 const DIST = join(ROOT, 'dist');
+const DIST_ROOT_MODE = process.argv.includes('--dist-root');
+const SERVE_ROOT = DIST_ROOT_MODE ? DIST : ROOT;
+const EXPECTED_BOOT_MODE = DIST_ROOT_MODE ? 'vite-production' : 'compiled-static-fallback';
+const ASSET_PATH_PREFIX = DIST_ROOT_MODE ? '/assets/' : '/dist/assets/';
 const MIME_TYPES = new Map([
     ['.css', 'text/css; charset=utf-8'],
     ['.html', 'text/html; charset=utf-8'],
@@ -45,7 +51,7 @@ function delay(milliseconds) {
 }
 
 function isInsideRoot(filePath) {
-    const child = relative(ROOT, filePath);
+    const child = relative(SERVE_ROOT, filePath);
     return child === '' || (!child.startsWith(`..${sep}`) && child !== '..' && !isAbsolute(child));
 }
 
@@ -59,11 +65,13 @@ function requestPath(requestUrl) {
     }
 
     if (pathname.endsWith('/')) pathname += 'index.html';
-    const filePath = resolve(ROOT, normalize(pathname).replace(/^[/\\]+/, ''));
+    const filePath = resolve(SERVE_ROOT, normalize(pathname).replace(/^[/\\]+/, ''));
     return isInsideRoot(filePath) ? filePath : null;
 }
 
 async function startStaticServer() {
+    // This intentionally has no SPA rewrite: missing code must remain a 404 so
+    // the test catches the HTML-as-JavaScript failure seen on static hosts.
     const servedRequests = [];
     const server = createServer(async (request, response) => {
         const method = request.method || 'GET';
@@ -294,7 +302,7 @@ async function inspectStaticFallback({ browserPort, origin }) {
             const mode = document.documentElement.dataset.geoGoBootMode;
             const router = document.querySelector('#app-router-view');
             const primary = document.querySelector('.btn-primary');
-            return mode === 'compiled-static-fallback'
+            return mode === '${EXPECTED_BOOT_MODE}'
                 && router?.querySelector('.app-page')
                 && router.innerText.trim().length > 0
                 && primary
@@ -302,6 +310,23 @@ async function inspectStaticFallback({ browserPort, origin }) {
                 : false;
         })()`, 'the compiled static fallback and router content');
         await delay(500);
+
+        const serviceWorkerState = DIST_ROOT_MODE
+            ? await waitFor(session, `(async () => {
+                const registration = await navigator.serviceWorker.getRegistration();
+                const cacheNames = 'caches' in window ? await caches.keys() : [];
+                return registration?.active && cacheNames.some(name => /^geogo-[a-f0-9]{12}$/.test(name))
+                    ? { active: true, scriptUrl: registration.active.scriptURL, cacheNames }
+                    : null;
+            })()`, 'the production service worker and build cache')
+            : await session.evaluate(`(async () => ({
+                active: Boolean((await navigator.serviceWorker.getRegistration())?.active),
+                cacheNames: 'caches' in window ? (await caches.keys()).filter(name => name.startsWith('geogo-')) : []
+            }))()`);
+
+        if (!DIST_ROOT_MODE) {
+            invariant(!serviceWorkerState.active && serviceWorkerState.cacheNames.length === 0, 'Static fallback left a production service worker or cache active.');
+        }
 
         const result = await session.evaluate(`(() => {
             const root = document.documentElement;
@@ -314,10 +339,10 @@ async function inspectStaticFallback({ browserPort, origin }) {
             const bodyText = body?.innerText || '';
             const cssResources = performance.getEntriesByType('resource')
                 .map(entry => entry.name)
-                .filter(url => url.includes('/dist/assets/') && url.split('?')[0].endsWith('.css'));
+                .filter(url => url.includes('${ASSET_PATH_PREFIX}') && url.split('?')[0].endsWith('.css'));
             const linkedCss = [...document.styleSheets]
                 .map(sheet => sheet.href)
-                .filter(url => url && url.includes('/dist/assets/') && url.split('?')[0].endsWith('.css'));
+                .filter(url => url && url.includes('${ASSET_PATH_PREFIX}') && url.split('?')[0].endsWith('.css'));
             return {
                 mode: root.dataset.geoGoBootMode || '',
                 booting: root.classList.contains('geo-go-booting'),
@@ -342,7 +367,7 @@ async function inspectStaticFallback({ browserPort, origin }) {
             };
         })()`);
 
-        invariant(result.mode === 'compiled-static-fallback', `Unexpected boot mode: ${result.mode || 'missing'}.`);
+        invariant(result.mode === EXPECTED_BOOT_MODE, `Unexpected boot mode: ${result.mode || 'missing'}.`);
         invariant(!result.booting && result.routerHasContent, 'The static fallback did not finish rendering the router.');
         invariant(/Manrope/i.test(result.bodyFont), `The compiled font CSS did not load (${result.bodyFont}).`);
         invariant(result.button, 'No visible primary action button was rendered.');
@@ -360,6 +385,7 @@ async function inspectStaticFallback({ browserPort, origin }) {
 
         return {
             ...result,
+            serviceWorker: serviceWorkerState,
             failedCodeRequests: [...new Set(failedCodeRequests)],
             uncaught
         };
@@ -415,17 +441,25 @@ async function main() {
     try {
         await waitForJson(`http://127.0.0.1:${browserPort}/json/version`);
         const result = await inspectStaticFallback({ browserPort, origin: staticServer.origin });
-        const servedCompiledCss = staticServer.servedRequests.some(request => /\/dist\/assets\/[^?\s]+\.css$/i.test(request));
-        const servedCompiledJs = staticServer.servedRequests.some(request => /\/dist\/assets\/[^?\s]+\.js$/i.test(request));
+        const assetRequestPattern = DIST_ROOT_MODE
+            ? /\/assets\/[^?\s]+\.(?:css|js)$/i
+            : /\/dist\/assets\/[^?\s]+\.(?:css|js)$/i;
+        const servedCompiledCss = staticServer.servedRequests.some(request => assetRequestPattern.test(request) && /\.css$/i.test(request));
+        const servedCompiledJs = staticServer.servedRequests.some(request => assetRequestPattern.test(request) && /\.js$/i.test(request));
         invariant(servedCompiledCss && servedCompiledJs, `The fallback did not request both compiled CSS and JavaScript (${staticServer.servedRequests.join(', ')}).`);
 
-        console.log('Geo Go repository-root static smoke test: PASS');
+        const missingAsset = await fetch(`${staticServer.origin}/assets/geo-go-missing-build.js`);
+        invariant(missingAsset.status === 404, `A missing JavaScript asset returned ${missingAsset.status} instead of 404.`);
+        invariant(!String(missingAsset.headers.get('content-type')).includes('text/html'), 'A missing JavaScript asset was replaced with HTML.');
+
+        console.log(`Geo Go ${DIST_ROOT_MODE ? 'Netlify dist-root' : 'repository-root static'} smoke test: PASS`);
         console.log(JSON.stringify({
             origin: staticServer.origin,
             mode: result.mode,
             bodyFont: result.bodyFont,
             button: result.button,
             cssAssets: [...new Set([...result.cssResources, ...result.linkedCss])],
+            serviceWorker: result.serviceWorker,
             horizontalOverflow: result.horizontalOverflow,
             uncaught: result.uncaught,
             failedCodeRequests: result.failedCodeRequests
@@ -438,7 +472,7 @@ async function main() {
 }
 
 main().catch(error => {
-    console.error('Geo Go repository-root static smoke test: FAIL');
+    console.error(`Geo Go ${DIST_ROOT_MODE ? 'Netlify dist-root' : 'repository-root static'} smoke test: FAIL`);
     console.error(error.stack || error);
     process.exitCode = 1;
 });

@@ -45,6 +45,8 @@ async function handleUserUpdate(user) {
     const nextEmail = user && !user.isAnonymous
         ? String(user.email || '').trim().toLowerCase()
         : '';
+    // Account-scoped room caches must be detached before the new identity can
+    // restore its own session; the visible list is cleared to avoid data bleed.
     if (previousEmail && previousEmail !== nextEmail) {
         if (state.shoppingActive) {
             const stoppedAt = Math.max(Date.now(), Number(state.shoppingUpdatedAt || 0) + 1);

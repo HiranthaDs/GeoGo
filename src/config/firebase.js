@@ -1,16 +1,19 @@
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { resolveFirebaseConfig } from './firebaseOptions.js';
 
-const firebaseConfig = {
-    apiKey: "AIzaSyBM9Q2JzjLYBaM3wv4xOO3MRft0BOsh4Zg",
-    authDomain: "geo-fencing-cb789.firebaseapp.com",
-    projectId: "geo-fencing-cb789",
-    storageBucket: "geo-fencing-cb789.firebasestorage.app",
-    messagingSenderId: "556019220920",
-    appId: "1:556019220920:web:0ac5335a2be322fbbe8f4d",
-    measurementId: "G-FY2MGMHT6Z"
-};
+// A complete VITE_FIREBASE_* set selects another project; when Netlify has no
+// overrides, the resolver uses the checked-in public web-client configuration.
+const firebaseConfig = resolveFirebaseConfig({
+    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: import.meta.env.VITE_FIREBASE_APP_ID,
+    measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
+});
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);

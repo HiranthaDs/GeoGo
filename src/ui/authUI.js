@@ -1,13 +1,9 @@
 import { showToast } from './notificationsUI.js';
 
 export function updateAuthUI(user) {
-    // 1. Update top nav avatar
+    // Route views are replaced wholesale, so only update auth targets mounted now.
     const navAvatar = document.getElementById('nav-user-avatar');
-    
-    // 2. Update dashboard greeting (if it currently exists in the DOM)
     const dashboardGreeting = document.getElementById('dashboard-greeting');
-    
-    // 3. Update network login button (if it currently exists in the DOM)
     const networkLoginBtn = document.getElementById('network-login-btn');
 
     if (user && !user.isAnonymous) {
@@ -34,7 +30,7 @@ export function updateAuthUI(user) {
             networkLoginBtn.classList.remove('hidden');
         }
         
-        // Reset avatar to default placeholder if desired, though navAvatar usually handles onerror
+        // Never leave a previous account's photo visible after sign-out.
         if (navAvatar) {
             navAvatar.src = new URL('./assets/app-icon.png', document.baseURI).href;
             navAvatar.alt = 'Geo Go profile';
@@ -43,6 +39,7 @@ export function updateAuthUI(user) {
 }
 
 export function showAuthError(error, location) {
+    // Separate local-file hosting from Firebase's hosted-domain allowlist failure.
     if (error.code === 'auth/unauthorized-domain') {
         if (location.protocol === 'file:') {
             showToast('Google sign-in needs Geo Go to be opened from localhost or a hosted website.');

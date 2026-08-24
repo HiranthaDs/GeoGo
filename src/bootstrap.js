@@ -1,7 +1,18 @@
-const STATIC_RELOAD_KEY = 'geogo-static-sw-cleared-v10';
+// Session guards prevent a broken deployment from entering a reload loop.
+const STATIC_RELOAD_KEY = 'geogo-static-sw-cleared-v11';
+const PRODUCTION_RELOAD_KEY = 'geogo-production-assets-cleared-v1';
+// Plain static servers load the verified Vite bundle from this directory.
 const STATIC_DIST_BASE = new URL('dist/', document.baseURI);
 
+class CompiledAssetError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'CompiledAssetError';
+    }
+}
+
 function finishBoot(mode) {
+    // Remove the startup shell after the app entry or failure panel is ready.
     window.clearTimeout(window.__geoGoBootTimeout);
     document.documentElement.dataset.geoGoBootMode = mode;
     document.documentElement.classList.remove('geo-go-booting');
@@ -22,14 +33,34 @@ function showBootFailure(error) {
     message.style.cssText = 'margin:0;color:#58637a;line-height:1.6';
     hint.style.cssText = 'margin:16px 0 0;padding:12px 14px;border-radius:14px;background:#eeecff;color:#29216f;font-weight:700;line-height:1.5';
     title.textContent = 'Geo Go could not load its interface';
-    message.textContent = 'The compiled application files are unavailable from this server.';
-    hint.textContent = 'Run "npm run build" once, then refresh this page - or use "npm start" for development.';
+    // Give deployment errors a useful message without hiding real app errors.
+    const isViteRuntime = Boolean(import.meta.env?.DEV || import.meta.env?.PROD);
+    if (!isViteRuntime) {
+        message.textContent = 'The compiled application files are unavailable from this server.';
+        hint.textContent = 'Run "npm run build" once, then refresh this page - or use "npm start" for development.';
+    } else if (isRecoverableAssetError(error)) {
+        message.textContent = 'A required application file could not be loaded.';
+        hint.textContent = 'Refresh the page. If this continues, redeploy the latest dist build and clear the host cache.';
+    } else {
+        const errorCode = typeof error?.code === 'string' ? ` (${error.code})` : '';
+        message.textContent = `Geo Go encountered a startup error${errorCode}.`;
+        hint.textContent = 'Refresh the page. If this continues, check the deployment log and application configuration.';
+    }
     panel.append(title, message, hint);
     document.body.replaceChildren(panel);
     finishBoot('error');
 }
 
+function isRecoverableAssetError(error) {
+    if (error instanceof CompiledAssetError) return true;
+
+    const details = `${error?.name || ''} ${error?.message || error || ''}`;
+    return /Failed to fetch dynamically imported module|Importing a module script failed|Failed to load module script|Loading chunk|ChunkLoadError|MIME type|Unexpected token ['"]?</i.test(details)
+        || /Unexpected token.+</i.test(details);
+}
+
 function buildAssetUrl(url) {
+    // Compiled URLs are relative to dist when index.html is served from the repo root.
     const normalized = String(url || '').replace(/^\.\//, '').replace(/^\//, '');
     return new URL(normalized, STATIC_DIST_BASE).href;
 }
@@ -66,10 +97,11 @@ function isGeoGoRegistration(registration) {
     return [registration.active, registration.waiting, registration.installing].some(isGeoGoServiceWorker);
 }
 
-function requestOneTimeStaticReload() {
+function requestOneTimeReload(storageKey) {
+    // sessionStorage scopes the recovery attempt to the current browser tab.
     try {
-        if (sessionStorage.getItem(STATIC_RELOAD_KEY)) return false;
-        sessionStorage.setItem(STATIC_RELOAD_KEY, 'true');
+        if (sessionStorage.getItem(storageKey)) return false;
+        sessionStorage.setItem(storageKey, 'true');
         return true;
     } catch (error) {
         console.warn('Unable to guard the Geo Go service-worker refresh:', error);
@@ -77,16 +109,16 @@ function requestOneTimeStaticReload() {
     }
 }
 
-function clearStaticReloadGuard() {
+function clearReloadGuard(storageKey) {
     try {
-        sessionStorage.removeItem(STATIC_RELOAD_KEY);
+        sessionStorage.removeItem(storageKey);
     } catch {
         // Storage can be unavailable in strict privacy modes; startup still succeeds.
     }
 }
 
-async function clearStaticServerCaches() {
-    window.__GEO_GO_STATIC_FALLBACK__ = true;
+async function clearGeoGoBrowserCaches() {
+    // Recovery targets same-origin service-worker.js registrations and Geo Go caches.
     const hadGeoGoController = 'serviceWorker' in navigator
         && isGeoGoServiceWorker(navigator.serviceWorker.controller);
 
@@ -105,38 +137,77 @@ async function clearStaticServerCaches() {
                 .map(name => caches.delete(name)));
         }
     } catch (error) {
-        console.warn('Unable to clear an older Geo Go static-server cache:', error);
+        console.warn('Unable to clear an older Geo Go browser cache:', error);
     }
 
-    if (hadGeoGoController && requestOneTimeStaticReload()) {
+    return hadGeoGoController;
+}
+
+async function reloadWithoutStaleAssets(storageKey) {
+    if (!requestOneTimeReload(storageKey)) return false;
+
+    await clearGeoGoBrowserCaches();
+    location.reload();
+    await new Promise(() => {});
+    return true;
+}
+
+async function clearStaticServerCaches() {
+    window.__GEO_GO_STATIC_FALLBACK__ = true;
+    const hadGeoGoController = await clearGeoGoBrowserCaches();
+
+    if (hadGeoGoController && requestOneTimeReload(STATIC_RELOAD_KEY)) {
         location.reload();
         await new Promise(() => {});
     }
 }
 
+async function recoverProductionAssets(error) {
+    if (!isRecoverableAssetError(error)) return false;
+
+    console.warn('Geo Go detected stale deployment assets and will refresh once.', error);
+    return reloadWithoutStaleAssets(PRODUCTION_RELOAD_KEY);
+}
+
 async function bootCompiledFallback() {
+    // Read dist/index.html so hashed CSS and JavaScript names never need hard-coding.
     await clearStaticServerCaches();
     const compiledIndexUrl = new URL(`index.html?boot=${Date.now()}`, STATIC_DIST_BASE);
     const response = await fetch(compiledIndexUrl, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`Compiled index returned ${response.status}`);
+    if (!response.ok) throw new CompiledAssetError(`Compiled index returned ${response.status}`);
 
-    const compiledDocument = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const contentType = response.headers.get('content-type') || '';
+    const compiledHtml = await response.text();
+    if ((contentType && !contentType.includes('text/html')) || !/<(?:!doctype|html)\b/i.test(compiledHtml)) {
+        throw new CompiledAssetError('Compiled index did not return HTML');
+    }
+
+    const compiledDocument = new DOMParser().parseFromString(compiledHtml, 'text/html');
     const stylesheetUrls = [...compiledDocument.querySelectorAll('link[rel="stylesheet"][href]')]
         .map(link => buildAssetUrl(link.getAttribute('href')));
     const moduleUrl = compiledDocument.querySelector('script[type="module"][src]')?.getAttribute('src');
 
-    if (!moduleUrl) throw new Error('Compiled JavaScript entry is missing');
+    if (!moduleUrl || /(?:^|\/)src\/bootstrap\.js(?:$|[?#])/i.test(moduleUrl)) {
+        throw new CompiledAssetError('Compiled JavaScript entry is missing');
+    }
 
     await Promise.all(stylesheetUrls.map(attachStylesheet));
     await import(buildAssetUrl(moduleUrl));
-    clearStaticReloadGuard();
+    clearReloadGuard(STATIC_RELOAD_KEY);
     finishBoot('compiled-static-fallback');
 }
 
 async function boot() {
+    // Vite imports source directly; basic static servers use the compiled fallback.
     const isViteRuntime = Boolean(import.meta.env?.DEV || import.meta.env?.PROD);
     if (isViteRuntime) {
-        await import('./main.js');
+        try {
+            await import('./main.js');
+        } catch (error) {
+            if (import.meta.env.PROD && await recoverProductionAssets(error)) return;
+            throw error;
+        }
+        clearReloadGuard(PRODUCTION_RELOAD_KEY);
         finishBoot(import.meta.env.DEV ? 'vite-development' : 'vite-production');
         return;
     }

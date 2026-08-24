@@ -1,6 +1,8 @@
 import { access, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+// Post-build contract test: reject deploys with missing imports, incomplete PWA
+// assets, stale cache markers, or Netlify settings that can serve HTML as code.
 const root = path.resolve(import.meta.dirname, '..');
 const output = path.join(root, 'dist');
 
@@ -11,15 +13,22 @@ function invariant(condition, message) {
 const html = await readFile(path.join(output, 'index.html'), 'utf8');
 const serviceWorker = await readFile(path.join(output, 'service-worker.js'), 'utf8');
 const manifest = JSON.parse(await readFile(path.join(output, 'manifest.json'), 'utf8'));
+const netlifyConfig = await readFile(path.join(root, 'netlify.toml'), 'utf8');
 const moduleUrls = [...html.matchAll(/<script[^>]+type=["']module["'][^>]+src=["']([^"']+)["']/gi)]
     .map(match => match[1]);
 const assetFiles = await readdir(path.join(output, 'assets'));
+const outputFiles = await readdir(output);
 const stylesheetUrls = assetFiles
     .filter(file => file.endsWith('.css'))
     .map(file => `/assets/${file}`);
 
 invariant(stylesheetUrls.length >= 2, 'the build does not contain the application and map stylesheets');
 invariant(moduleUrls.length >= 1, 'the generated HTML does not link the application module');
+for (const moduleUrl of moduleUrls) {
+    const relativePath = moduleUrl.split(/[?#]/, 1)[0].replace(/^\.\//, '').replace(/^\//, '');
+    invariant(relativePath.endsWith('.js'), `the application entry is not JavaScript (${moduleUrl})`);
+    await access(path.join(output, relativePath));
+}
 invariant(html.includes('id="geo-go-boot-loader"'), 'the generated HTML is missing the styled startup screen');
 invariant(/rel=["']manifest["'][^>]+href=["']\.\/manifest\.json["']/i.test(html), 'the manifest link is not portable across hosting paths');
 invariant(manifest.start_url === './' && manifest.scope === './', 'the web app manifest is not scope-relative');
@@ -67,6 +76,36 @@ for (const url of stylesheetUrls) {
 }
 
 invariant(foundApplicationStyles, 'the generated CSS is missing the Geo Go design system');
-invariant(serviceWorker.includes("const CACHE_NAME = 'geogo-v20'"), 'the service-worker cache version is stale');
+const javascriptFiles = assetFiles.filter(file => file.endsWith('.js'));
+for (const javascriptFile of javascriptFiles) {
+    const filePath = path.join(output, 'assets', javascriptFile);
+    const source = await readFile(filePath, 'utf8');
+    invariant(!/^\s*<(?:!doctype|html)/i.test(source), `${javascriptFile} contains HTML instead of JavaScript`);
 
-console.log(`Build verification: PASS (${stylesheetUrls.length} stylesheets, ${moduleUrls.length} application module)`);
+    // Follow emitted relative imports so a stale hash cannot pass verification
+    // merely because the top-level HTML entry still exists.
+    const importUrls = [...source.matchAll(/(?:from\s*|import\s*\()\s*["'](\.[^"']+)["']/g)]
+        .map(match => match[1].split(/[?#]/, 1)[0]);
+    for (const importUrl of importUrls) {
+        const importedPath = path.resolve(path.dirname(filePath), importUrl);
+        invariant(importedPath.startsWith(`${output}${path.sep}`), `${javascriptFile} imports outside dist (${importUrl})`);
+        await access(importedPath);
+    }
+
+    invariant(serviceWorker.includes(`/assets/${javascriptFile}`), `/assets/${javascriptFile} is missing from the offline precache`);
+}
+
+const cacheName = serviceWorker.match(/const CACHE_NAME = '([^']+)'/)?.[1] || '';
+invariant(/^geogo-[a-f0-9]{12}$/.test(cacheName), `the service-worker cache name is not build-specific (${cacheName || 'missing'})`);
+invariant(!serviceWorker.includes('__GEO_GO_BUILD_VERSION__'), 'the service-worker build version was not injected');
+invariant(!serviceWorker.includes('/_redirects'), 'Netlify deployment controls must not be precached');
+invariant(!outputFiles.includes('_redirects'), 'the obsolete Netlify SPA rewrite was copied into dist');
+
+invariant(/command\s*=\s*["']npm run build["']/.test(netlifyConfig), 'Netlify is not configured to build the production app');
+invariant(/publish\s*=\s*["']dist["']/.test(netlifyConfig), 'Netlify is not configured to publish dist');
+invariant(/NODE_VERSION\s*=\s*["']22["']/.test(netlifyConfig), 'Netlify does not pin a Vite-compatible Node version');
+invariant(!/\[\[redirects\]\]/.test(netlifyConfig), 'the hash-routed app must not rewrite missing assets to index.html');
+invariant(/for\s*=\s*["']\/assets\/\*["'][\s\S]*?immutable/.test(netlifyConfig), 'Netlify immutable asset caching is missing');
+invariant(/for\s*=\s*["']\/service-worker\.js["'][\s\S]*?no-cache/.test(netlifyConfig), 'the service worker must be revalidated on every deploy');
+
+console.log(`Build verification: PASS (${stylesheetUrls.length} stylesheets, ${javascriptFiles.length} JavaScript assets, cache ${cacheName})`);

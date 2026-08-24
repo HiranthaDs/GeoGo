@@ -49,6 +49,46 @@ test('builds range-specific KPIs, rankings, weekday activity, and daily trend', 
     assert.equal(model.weekdays.values.reduce((sum, count) => sum + count, 0), 3);
 });
 
+test('seven-day view includes today and the previous six calendar days', () => {
+    const records = normalizeAnalyticsRecords([
+        { name: 'Today', categoryId: 'supermarket', boughtAt: '2026-07-14T10:00:00' },
+        { name: 'Six days ago', categoryId: 'bakery', boughtAt: '2026-07-08T00:00:00' },
+        { name: 'Seven days ago', categoryId: 'bakery', boughtAt: '2026-07-07T23:59:59' },
+        { name: 'Tomorrow', categoryId: 'supermarket', boughtAt: '2026-07-15T08:00:00' }
+    ], categories);
+
+    const model = buildAnalyticsModel(records, '7d', new Date('2026-07-14T12:00:00'));
+
+    assert.equal(model.range, '7d');
+    assert.equal(model.rangeLabel, '7 days');
+    assert.equal(model.durationDays, 7);
+    assert.equal(model.total, 2);
+    assert.deepEqual(model.records.map(record => record.name), ['Today', 'Six days ago']);
+    assert.equal(model.trend.unit, 'day');
+    assert.equal(model.trend.labels.length, 7);
+    assert.equal(model.trend.values.reduce((sum, count) => sum + count, 0), 2);
+});
+
+test('seven-day comparison keeps calendar-day boundaries across daylight-saving time', () => {
+    const originalTimezone = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+
+    try {
+        const records = normalizeAnalyticsRecords([
+            { name: 'Current period', categoryId: 'supermarket', boughtAt: '2026-03-08T12:00:00' },
+            { name: 'Previous boundary', categoryId: 'bakery', boughtAt: '2026-03-01T00:30:00' }
+        ], categories);
+
+        const model = buildAnalyticsModel(records, '7d', new Date('2026-03-14T12:00:00'));
+
+        assert.equal(model.total, 1);
+        assert.equal(model.previousTotal, 1);
+    } finally {
+        if (originalTimezone === undefined) delete process.env.TZ;
+        else process.env.TZ = originalTimezone;
+    }
+});
+
 test('all-time view uses monthly trend for a long history', () => {
     const records = normalizeAnalyticsRecords([
         { name: 'Bread', categoryId: 'bakery', boughtBy: 'Alex', boughtAt: '2025-01-10T08:00:00' },

@@ -15,6 +15,7 @@
     <link rel="icon" type="image/png" sizes="192x192" href="./assets/app-icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
 
+    <!-- Critical startup styles keep the loader usable before the bundle arrives. -->
     <style>
         html { background: #f6f7fb; }
         body { margin: 0; }
@@ -69,6 +70,7 @@
         .material-symbols-outlined:not([data-icon-rendered="true"]) { color: transparent; font-size: 0; }
     </style>
     <script>
+        // Bootstrap removes this state; the timer only updates slow-load guidance.
         document.documentElement.classList.add('geo-go-booting');
         window.__geoGoBootTimeout = window.setTimeout(() => {
             const loader = document.getElementById('geo-go-boot-loader');
@@ -85,6 +87,7 @@
 </head>
 <body class="bg-surface text-on-surface antialiased h-[100dvh] overflow-hidden overscroll-none flex flex-col font-body-md selection:bg-primary-container selection:text-on-primary-container">
 
+    <!-- Static shell shown while bootstrap selects source or compiled assets. -->
     <div id="geo-go-boot-loader" role="status" aria-live="polite" aria-label="Loading Geo Go">
         <div class="geo-go-boot-card">
             <div class="geo-go-boot-mark" aria-hidden="true">
@@ -186,14 +189,14 @@
     </div>
 
     <!-- Advanced Confirmation Modal -->
-    <div id="confirm-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="confirm-modal-title" class="fixed inset-0 bg-inverse-surface/40 backdrop-blur-sm z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
-        <div id="confirm-modal-content" class="bg-surface-container-lowest rounded-2xl shadow-xl p-6 w-[90%] max-w-sm transform scale-95 transition-transform duration-300 flex flex-col gap-4">
+    <div id="confirm-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message" class="fixed inset-0 bg-inverse-surface/40 backdrop-blur-sm z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="confirm-modal-content" data-has-alternate="false" class="bg-surface-container-lowest rounded-2xl shadow-xl p-6 w-[90%] max-w-sm transform scale-95 transition-transform duration-300 flex flex-col gap-4">
             <h3 id="confirm-modal-title" class="font-headline-sm text-headline-sm text-on-surface">Confirm Action</h3>
             <p id="confirm-modal-message" class="font-body-md text-body-md text-slate-text">Are you sure you want to proceed?</p>
-            <div class="flex flex-wrap justify-end gap-2 sm:gap-3 mt-2">
-                <button id="confirm-modal-cancel" type="button" class="btn-quiet">Cancel</button>
-                <button id="confirm-modal-alternate" type="button" class="hidden btn-secondary">Alternative</button>
-                <button id="confirm-modal-ok" type="button" class="btn-primary">Confirm</button>
+            <div id="confirm-modal-actions" class="confirm-modal-actions flex flex-col sm:flex-row sm:flex-nowrap sm:justify-end gap-2 sm:gap-3 mt-2" data-has-alternate="false">
+                <button id="confirm-modal-cancel" type="button" class="btn-quiet confirm-modal-action w-full sm:w-auto">Cancel</button>
+                <button id="confirm-modal-alternate" type="button" class="hidden btn-secondary confirm-modal-action w-full sm:w-auto">Alternative</button>
+                <button id="confirm-modal-ok" type="button" class="btn-primary confirm-modal-action w-full sm:w-auto">Confirm</button>
             </div>
         </div>
     </div>

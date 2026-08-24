@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 
+// Opens two isolated browser profiles against Auth and Firestore emulators to
+// verify that shopping presence propagates through the real UI and cloud code.
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHROME_CANDIDATES = [
     process.env.CHROME_PATH,
@@ -135,6 +137,8 @@ function parseEmulatorAddress(value, fallbackPort) {
 }
 
 function browserSetup({ firestore, auth }) {
+    // This hook must run before Firebase modules evaluate; production builds
+    // cannot observe it because firebase.js accepts it only in Vite development.
     return String.raw`
         (() => {
             window.__GEO_GO_FIREBASE_EMULATORS__ = ${JSON.stringify({

@@ -20,6 +20,7 @@ export function deriveNearbyMutationEventId(message, now = Date.now()) {
     const explicit = cleanEventId(message.eventId || message.details?.eventId);
     if (explicit) return explicit;
 
+    // Older peers may omit eventId. Prefer their action time, with now as fallback.
     const fallbackTime = safeTimestamp(now, Date.now());
     if (message.type === 'NEW_ITEM' && hasItemId(message.data?.id)) {
         const at = safeTimestamp(message.data?.createdAt || message.data?.updatedAt, fallbackTime);
@@ -115,6 +116,8 @@ function replaceOrAppendItem(items, id, item) {
 }
 
 export function applyNearbyMutationOverlay(hostItems, pendingMutations) {
+    // Reapply unacknowledged member changes over each authoritative host
+    // snapshot so reconnects do not make optimistic edits briefly disappear.
     let items = (Array.isArray(hostItems) ? hostItems : [])
         .filter(item => item && typeof item === 'object')
         .map(item => ({ ...item }));
@@ -190,6 +193,8 @@ export function applyNearbyMutationOverlay(hostItems, pendingMutations) {
 }
 
 export function normalizeProcessedMutationIds(records, { limit = 500 } = {}) {
+    // The bounded replay ledger lets a host acknowledge duplicate deliveries
+    // without applying their cart or history effects twice.
     const safeLimit = Math.max(1, Number(limit) || 500);
     const ids = new Set();
     (Array.isArray(records) ? records : []).forEach(value => {

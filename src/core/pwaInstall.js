@@ -10,6 +10,8 @@ export function isIOSDevice(navigatorLike = globalThis.navigator) {
     const platform = String(readNavigatorValue(navigatorLike, 'platform'));
     const touchPoints = Number(readNavigatorValue(navigatorLike, 'maxTouchPoints')) || 0;
 
+    // iPadOS can identify itself as macOS, but its touch-point count exposes the
+    // tablet case needed for the iOS installation instructions.
     return IOS_DEVICE_PATTERN.test(userAgent)
         || (/^Mac/i.test(platform) && touchPoints > 1);
 }
@@ -58,6 +60,8 @@ export function isPWAStandalone(windowLike = globalThis) {
     if (matchesInstalledDisplayMode || windowLike.navigator?.standalone === true) return true;
 
     try {
+        // Trusted Web Activities expose installation through their referrer
+        // rather than a browser display-mode media query.
         return String(windowLike.document?.referrer || '').startsWith('android-app://');
     } catch {
         return false;

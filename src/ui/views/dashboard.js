@@ -12,6 +12,7 @@ const QUICK_ITEMS = [
 export function renderDashboard() {
     const container = document.createElement('div');
     container.className = 'app-page fade-in';
+    // Seed the first frame from state; the router's dynamic refresh fills live details.
     const modeSummary = state.syncMode === 'CLOUD'
         ? 'Cloud collaboration is active.'
         : (state.syncMode === 'LOCAL' ? 'Home sharing is active.' : 'Your list is safely stored on this device.');
@@ -147,9 +148,11 @@ export function renderDashboard() {
     `;
 
     container.querySelectorAll('.quick-add-btn').forEach(button => {
+        // Shopping mutations stay in main.js; this view only forwards user intent.
         button.addEventListener('click', () => window.handleQuickAdd?.(button.dataset.item));
     });
     container.querySelector('#dashboard-see-more-activity')?.addEventListener('click', () => {
+        // Carry scroll intent across the hash-route remount.
         sessionStorage.setItem('geoGo_openLifetimeActivity', 'true');
     });
 

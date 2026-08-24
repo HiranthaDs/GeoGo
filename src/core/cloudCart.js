@@ -3,6 +3,8 @@ function getItemVersion(item) {
 }
 
 export function mergeCloudItems(remoteItems = [], localItems = [], deleteIds = []) {
+    // Merge by item version first, then apply deletion tombstones last so an
+    // offline delete cannot be resurrected by an older room snapshot.
     const merged = new Map();
     remoteItems.filter(Boolean).forEach(item => merged.set(String(item.id), item));
     localItems.filter(Boolean).forEach(item => {
@@ -13,4 +15,3 @@ export function mergeCloudItems(remoteItems = [], localItems = [], deleteIds = [
     deleteIds.forEach(id => merged.delete(String(id)));
     return [...merged.values()].sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
 }
-

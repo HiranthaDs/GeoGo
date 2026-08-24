@@ -42,6 +42,7 @@ import {
     RefreshCw,
     Route,
     Search,
+    SearchX,
     Settings,
     Share,
     Shapes,
@@ -111,7 +112,7 @@ const ICONS = {
     route: Route,
     schedule: Clock,
     search: Search,
-    search_off: LocateOff,
+    search_off: SearchX,
     settings: Settings,
     ios_share: Share,
     shopping_bag: ShoppingBag,
@@ -131,6 +132,7 @@ const ICON_SELECTOR = '.material-symbols-outlined';
 let iconObserver = null;
 
 function getPendingIconName(element) {
+    // A later textContent write can sit beside an already-rendered SVG; prefer that text.
     const rawText = [...element.childNodes]
         .filter(node => node.nodeType === Node.TEXT_NODE)
         .map(node => node.textContent)
@@ -143,6 +145,7 @@ function renderIcon(element) {
     if (!(element instanceof HTMLElement)) return;
     const alreadyRendered = element.firstElementChild?.classList.contains('geo-icon');
     const name = getPendingIconName(element);
+    // Ignore observer callbacks caused by our own SVG replacement.
     if (alreadyRendered && ![...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim())) return;
 
     const fallback = !ICONS[name];
@@ -171,6 +174,7 @@ export function initializeIconSystem() {
     hydrateIcons(document);
     if (iconObserver || !document.body) return;
 
+    // Router renders and live status updates add icons after initial hydration.
     iconObserver = new MutationObserver(mutations => {
         const iconsToRefresh = new Set();
         mutations.forEach(mutation => {

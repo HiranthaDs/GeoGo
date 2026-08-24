@@ -2,6 +2,8 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Room authorization is email-based because invitations are created before
+    // the invited account's Firebase uid is known.
     function signedInWithEmail() {
       return request.auth != null && request.auth.token.email != null;
     }
@@ -30,6 +32,8 @@ service cloud.firestore {
         && request.auth.token.email in request.resource.data.allowedEmails;
 
       allow get, list: if ownsRoom(roomId, resource.data) || belongsToRoom(resource.data);
+      // Members may edit cart state, add one invitation, or leave through a
+      // one-entry membership removal that includes their own email.
       allow update: if ownsRoom(roomId, resource.data)
         || (belongsToRoom(resource.data) && (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items', 'deletedItemIds', 'updatedAt', 'revision'])
@@ -77,6 +81,7 @@ service cloud.firestore {
         allow create: if recordsAuthenticatedUser()
           && (ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data)
             || belongsToRoom(get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data));
+        // Existing history is immutable; owner deletion is the explicit cleanup path.
         allow update: if false;
         allow delete: if ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data);
       }
@@ -87,6 +92,7 @@ service cloud.firestore {
         allow create: if recordsAuthenticatedUser()
           && (ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data)
             || belongsToRoom(get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data));
+        // Activity entries share the same immutable-after-create guarantee.
         allow update: if false;
         allow delete: if ownsRoom(roomId, get(/databases/$(database)/documents/artifacts/$(appId)/public/data/radar_rooms/$(roomId)).data);
       }

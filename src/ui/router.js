@@ -18,6 +18,7 @@ export function initRouter() {
 function handleRoute() {
     const hash = window.location.hash || '#dashboard';
     const requestedTab = hash.replace('#', '');
+    // Keep arbitrary hashes from selecting renderers or leaving navigation out of sync.
     const knownTabs = new Set(['dashboard', 'cart', 'map', 'network', 'analytics']);
     const tabName = knownTabs.has(requestedTab) ? requestedTab : 'dashboard';
     if (tabName !== requestedTab) window.history.replaceState(null, '', '#dashboard');
@@ -33,7 +34,8 @@ function handleRoute() {
         persistentMap.classList.add('hidden');
     }
     
-    routerView.innerHTML = ''; // Clear current view
+    // Each renderer owns one disposable route subtree; persistent map DOM is rescued above.
+    routerView.innerHTML = '';
     
     let viewElement;
     
@@ -72,7 +74,7 @@ function handleRoute() {
 }
 
 function updateActiveNav(activeTab) {
-    // Desktop Nav
+    // Desktop and mobile controls are separate nodes but expose one selected route.
     document.querySelectorAll('.nav-link').forEach(link => {
         const isSelected = link.getAttribute('data-tab') === activeTab;
         link.classList.toggle('is-active', isSelected);
@@ -80,7 +82,6 @@ function updateActiveNav(activeTab) {
             link.classList.add('text-primary', 'font-bold');
             link.classList.remove('text-on-surface-variant');
             
-            // Adjust icon
             const icon = link.querySelector('.material-symbols-outlined');
             if (icon) icon.style.fontVariationSettings = "'FILL' 1";
         } else {
@@ -92,7 +93,6 @@ function updateActiveNav(activeTab) {
         }
     });
 
-    // Mobile Nav
     document.querySelectorAll('.nav-link-mobile').forEach(link => {
         const isSelected = link.getAttribute('data-tab') === activeTab;
         link.classList.toggle('is-active', isSelected);

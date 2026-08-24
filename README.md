@@ -2,6 +2,14 @@
 
 Geo Go is a collaborative shopping-list PWA with a 500 m geofence radar. It discovers shops that match active list categories, lets the user choose or change a destination, draws a resilient route, and provides visual, vibration, system, and spoken shopping reminders.
 
+## How it works
+
+1. Shopping items are saved on the device and synchronized through Firebase or a nearby peer room when sharing is enabled.
+2. The live radar requests precise GPS updates and combines fresh map results with the local shop cache.
+3. Shops inside 500 m are matched against the active item categories and ordered by distance.
+4. A newly entered shop triggers one alert cycle; ordinary GPS updates then refresh distances and the route without repeating it.
+5. The service worker caches the production shell for fast reloads, while versioned assets prevent an old deployment from replacing the current interface.
+
 ## Main features
 
 - Exact 500 m nearby-shop filtering with a coverage-safe local map cache
@@ -42,6 +50,14 @@ npm start
 Open the displayed localhost URL. Add shopping items, open **Map**, enable **Voice**, and press **Start live radar**. Browser location, audio, and notification permissions may be required. Detailed voice configuration remains available under **Sharing**; the Map keeps only the simple Voice On/Off control.
 
 Geo Go should normally be opened through the Vite URL printed by `npm start`. If VS Code Live Server is used instead, run `npm run build` first; the startup loader automatically switches to the verified files in `dist/` so Tailwind, fonts, icons, and application modules still load correctly. A stale development server must be restarted after PostCSS or Tailwind configuration changes.
+
+## Deploy to Netlify
+
+Connect the repository to Netlify and keep `netlify.toml` at the repository root. It pins Node 22, runs `npm run build`, and publishes only `dist/`. Geo Go uses hash routes, so it intentionally has no catch-all SPA rewrite; missing JavaScript and CSS must remain real 404 responses instead of being replaced with HTML.
+
+The checked-in Firebase web configuration lets a clean Netlify build start without a local `.env`. To deploy a fork against another Firebase project, set the complete `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, and `VITE_FIREBASE_APP_ID` set in Netlify; `VITE_FIREBASE_MEASUREMENT_ID` is optional. Add the deployed Netlify or custom hostname to Firebase Authentication's authorized domains before testing Google sign-in.
+
+For a manual deploy, run `npm ci` and `npm run build`, then upload the contents of `dist/` rather than the repository root. After upgrading an existing deployment from an older service worker, use Netlify's **Clear cache and deploy site** once.
 
 ## Verify
 

@@ -139,6 +139,7 @@ export function renderMap() {
     bindRadarControls(container);
     bindLiveRadarControl(container);
 
+    // Defer reparenting until this route is mounted, and ignore stale route callbacks.
     setTimeout(() => {
         if (!container.isConnected || window.location.hash !== '#map') return;
         const mapTarget = container.querySelector('#map-target');
@@ -204,6 +205,7 @@ function bindVoiceControls(container) {
     });
 
     if (window._geoGoVoicePreferenceListener) {
+        // A route remount replaces the listener that closes over the old container.
         window.removeEventListener('voice-notification-preferences-changed', window._geoGoVoicePreferenceListener);
     }
     window._geoGoVoicePreferenceListener = refresh;
@@ -221,29 +223,57 @@ function bindRadarControls(container) {
     const recenterButton = container.querySelector('#map-recenter-btn');
     const confidenceLabel = container.querySelector('#location-confidence-label');
 
+    const renderSkeletonLoaders = () => {
+        nearbyList.replaceChildren();
+        nearbyList.classList.remove('hidden');
+        nearbyList.classList.add('flex', 'sm:grid');
+        for (let i = 0; i < 3; i++) {
+            const card = document.createElement('div');
+            card.className = 'skeleton-card min-w-[220px] min-h-16 sm:min-w-0 p-3 rounded-2xl flex flex-col justify-center gap-2 border border-slate-200/50';
+            card.innerHTML = `
+                <div class="flex items-center justify-between gap-2">
+                    <div class="h-3.5 bg-slate-300/60 rounded w-7/12"></div>
+                    <div class="h-3 bg-slate-300/60 rounded-full w-12"></div>
+                </div>
+                <div class="h-2.5 bg-slate-200/80 rounded w-5/12"></div>
+            `;
+            nearbyList.appendChild(card);
+        }
+    };
+
     const refresh = event => {
+        // Event details are an atomic engine snapshot; direct calls fall back to current state.
         const snapshot = event?.detail || getRadarSnapshot();
         const stores = snapshot.nearbyStores || [];
         const selectedStore = snapshot.selectedStore;
+        const isScanning = Boolean(snapshot.isScanning);
 
         chooseButton.disabled = stores.length === 0;
         chooseLabel.textContent = selectedStore ? `Change Shop (${stores.length})` : `Choose Shop (${stores.length})`;
         selectionActions.classList.toggle('hidden', stores.length === 0);
         selectionActions.classList.toggle('flex', stores.length > 0);
-        nearbyPanel.classList.toggle('hidden', stores.length === 0);
+
+        // Keep the panel mounted during discovery so results replace its skeleton in place.
+        const showPanel = stores.length > 0 || isScanning;
+        nearbyPanel.classList.toggle('hidden', !showPanel);
         recenterButton.disabled = !snapshot.locationReady;
-        // Escapes keep these symbols stable in Windows editors that are not
-        // configured for UTF-8.
-        selectedLabel.textContent = selectedStore
-            ? `Selected: ${selectedStore.name || 'Shop'} \u00b7 ${Math.round(selectedStore.distance)}m away`
-            : (stores.length
-                ? `${stores.length} matching shop${stores.length === 1 ? '' : 's'} found. Choose one below or on the map.`
-                : (snapshot.tracking ? 'Scanning the 500m area for matching shops\u2026' : 'Start tracking to discover shops within 500m.'));
+
+        if (selectedStore) {
+            selectedLabel.textContent = `Selected: ${selectedStore.name || 'Shop'} \u00b7 ${Math.round(selectedStore.distance)}m away`;
+        } else if (isScanning && stores.length === 0) {
+            selectedLabel.innerHTML = `<span class="inline-flex items-center gap-1.5 font-bold text-primary animate-pulse"><span class="material-symbols-outlined text-[16px] animate-spin">radar</span> Searching 500m radius for matching shops&hellip;</span>`;
+        } else if (stores.length > 0) {
+            selectedLabel.textContent = `${stores.length} matching shop${stores.length === 1 ? '' : 's'} found. Choose one below or on the map.`;
+        } else {
+            selectedLabel.textContent = snapshot.tracking ? 'Scanning the 500m area for matching shops\u2026' : 'Start tracking to discover shops within 500m.';
+        }
 
         if (snapshot.locationMode === 'approximate') {
-            confidenceLabel.textContent = snapshot.locationAccuracy
-                ? `Accuracy about ${snapshot.locationAccuracy}m \u00b7 alerts paused`
-                : 'Approximate area \u00b7 alerts paused';
+            confidenceLabel.textContent = snapshot.proximityAlertsEnabled && snapshot.locationAccuracy
+                ? `GPS accuracy about ${snapshot.locationAccuracy}m \u00b7 high-confidence alerts active`
+                : (snapshot.locationAccuracy
+                    ? `Accuracy about ${snapshot.locationAccuracy}m \u00b7 alerts paused`
+                    : 'Approximate area \u00b7 alerts paused');
             confidenceLabel.classList.remove('hidden');
         } else if (snapshot.locationMode === 'precise' && snapshot.locationAccuracy) {
             confidenceLabel.textContent = `GPS accuracy about ${snapshot.locationAccuracy}m`;
@@ -251,6 +281,11 @@ function bindRadarControls(container) {
         } else {
             confidenceLabel.classList.add('hidden');
             confidenceLabel.textContent = '';
+        }
+
+        if (isScanning && stores.length === 0) {
+            renderSkeletonLoaders();
+            return;
         }
 
         nearbyList.replaceChildren();
@@ -293,6 +328,7 @@ function bindRadarControls(container) {
     recenterButton.addEventListener('click', () => recenterMap());
 
     if (window._geoGoRadarStoresListener) {
+        // Only the currently mounted Map route should render engine updates.
         window.removeEventListener('radar-stores-updated', window._geoGoRadarStoresListener);
     }
     window._geoGoRadarStoresListener = refresh;

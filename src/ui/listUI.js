@@ -9,9 +9,10 @@ import { escapeHTML } from './domUtils.js';
 import { getRadarSnapshot } from '../core/geofenceEngine.js';
 import { isItemBuyableAtStore, sortItemsForPreferredStore } from '../core/storeMatching.js';
 import { getCurrentDeviceContext } from '../core/deviceIdentity.js';
-import { getSmartRecommendations } from '../core/brainAssistant.js';
+import { getSmartRecommendations } from '../core/shoppingRecommendations.js';
 
 let selectedCategory = CATEGORIES[0];
+// Cart routes create fresh inputs; track nodes while keeping the document listener singular.
 const initializedCategorySearches = new WeakSet();
 let categoryOutsideClickBound = false;
 
@@ -103,6 +104,7 @@ export function getSelectedCategory() {
 export function renderList() {
     const listContainer = document.getElementById('grocery-list');
     if (!listContainer) return;
+    // This is the cart-list render boundary; handlers below belong to these fresh rows.
     listContainer.replaceChildren();
     const allActiveItems = state.groceryItems.filter(item => !item.completed);
     const notFoundCount = allActiveItems.filter(isGroceryItemNotFound).length;
@@ -110,6 +112,7 @@ export function renderList() {
     const statusFilterElement = document.getElementById('cart-status-filter');
     let statusFilter = statusFilterElement?.value || 'all';
     if (notFoundCount === 0 && statusFilter === 'not_found') {
+        // Do not strand the user in an empty filter after the last marked item is restored.
         statusFilter = 'all';
         statusFilterElement.value = 'all';
     }
@@ -137,6 +140,7 @@ export function renderList() {
             || (statusFilter === 'needed' && !notFound);
         return matchesText && matchesStatus;
     });
+    // Availability is the tie order; status and priority are the primary keys below.
     const activeItems = sortItemsForPreferredStore(filteredItems, preferredStore)
         .sort((a, b) => {
             // Sort by Not Found status
@@ -252,6 +256,7 @@ export function renderList() {
                     async () => {
                         const actionAt = Date.now();
                         const eventId = `deleted-${id}-${actionAt}`;
+                        // A local guest asks the host first; the host remains list authority.
                         if (state.syncMode === 'LOCAL' && !state.isAdmin) {
                             const sent = sendListActionToHost('DELETE', id, null, {
                                 at: actionAt,
@@ -298,6 +303,7 @@ export function renderList() {
                         const actionAt = Date.now();
                         const eventId = `completed-${id}-${actionAt}`;
                         const purchaseDevice = getCurrentDeviceContext();
+                        // Do not commit a guest completion unless it is safely queued for the host.
                         if (state.syncMode === 'LOCAL' && !state.isAdmin) {
                             const sent = sendListActionToHost('COMPLETE', id, state.globalUserContext.name, {
                                 at: actionAt,
@@ -338,7 +344,8 @@ export function renderList() {
                         }
                     },
                     () => {
-                        e.target.checked = false; // Revert visually
+                        // The checkbox is optimistic UI only until the confirmation is accepted.
+                        e.target.checked = false;
                     },
                     {
                         confirmLabel: 'Bought',

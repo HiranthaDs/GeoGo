@@ -1,7 +1,9 @@
 const forms = require('@tailwindcss/forms');
+// Reuse one local-first font stack across every application text role.
 const sans = ['"Manrope Variable"', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'];
 
 module.exports = {
+  // Route views are JavaScript templates, so both HTML and source files are scanned.
   content: ['./index.html', './src/**/*.{js,html}'],
   darkMode: 'class',
   theme: {

@@ -70,7 +70,7 @@ import {
     recordRoomActivity,
     saveLifetimeHistoryToStorage
 } from './services/historyService.js';
-import { predictCategory } from './core/brainAssistant.js';
+import { predictCategory } from './core/shoppingRecommendations.js';
 import {
     getIOSBrowserName,
     getIOSDeviceName,
@@ -86,7 +86,7 @@ const SHOPPING_PRESENCE_HEARTBEAT_MS = 90 * 1000;
 const SHOPPING_PRESENCE_EVENT_HEARTBEAT_MS = 30 * 1000;
 let shoppingPresenceCloudStatus = 'idle';
 
-// Initialize
+// Start shared services before the router mounts its first view.
 initializeIconSystem();
 const authReady = initAuth();
 loadMapCacheFromStorage();
@@ -101,13 +101,12 @@ document.getElementById('global-search-btn')?.addEventListener('click', () => {
     setTimeout(() => document.getElementById('item-input')?.focus(), 80);
 });
 
-// Delay initializing list UI dropdown until view is rendered, or do it dynamically
+// The cart view is route-rendered, so initialize its dropdown after the first mount.
 setTimeout(() => {
-    // Attempt init in case it's in DOM
     try { initCategoryDropdown(); } catch(e){}
 }, 100);
 
-// Bind state updates to UI
+// State callbacks are the central render bridge used by local and cloud updates.
 state.onUserUpdate = (user) => {
     const navAvatar = document.getElementById('nav-user-avatar');
     if (navAvatar) {
@@ -247,6 +246,7 @@ function updateDashboardOverview(activeItems) {
 }
 
 function refreshShoppingUI({ rescanRadar = true } = {}) {
+    // Refresh every view that derives data from the shared shopping state.
     const listEl = document.getElementById('grocery-list');
     if (listEl) {
         renderList();
@@ -336,6 +336,7 @@ bindLocalMutationHandler(async mutation => {
     });
 });
 
+// Keep room membership visible in every mounted view and nearby peer.
 state.onFamilyUpdate = () => {
     renderNetworkAvatars();
     renderMapShoppingPresence();
@@ -392,7 +393,7 @@ if (state.groceryItems.length === 0 && savedStandaloneItems.length > 0) {
 }
 loadLifetimeHistory().then(() => renderDashboardRoomActivity());
 
-// --- Profile Avatars Render Logic ---
+// --- Shared member and activity rendering ---
 function getInitials(name) {
     return String(name || 'Family Member')
         .trim()
@@ -698,6 +699,7 @@ let shoppingPresenceRuntimeEpoch = 0;
 let shoppingPresenceRetryTimer = null;
 let shoppingPresenceRetryAttempt = 0;
 
+// The local outbox makes the latest start/stop action survive offline periods.
 function shoppingPresenceOutboxKey(
     roomId = state.currentCloudRoomId,
     memberIdentity = state.globalUserContext.email || state.globalUserContext.uid
@@ -808,6 +810,7 @@ async function publishShoppingPresence({ silent = false } = {}) {
     }
     if (shoppingPresencePublishPromise) return shoppingPresencePublishPromise;
 
+    // Coalesce rapid updates into one writer while always sending the newest state.
     const publishEpoch = shoppingPresenceRuntimeEpoch;
     const runPromise = (async () => {
         let success = true;
@@ -877,6 +880,7 @@ function resetShoppingPresenceHeartbeat() {
     }, SHOPPING_PRESENCE_HEARTBEAT_MS);
 }
 
+// Account or room changes invalidate any publisher still running for the old room.
 window.resetShoppingPresenceRuntime = () => {
     if (shoppingPresenceHeartbeat) clearInterval(shoppingPresenceHeartbeat);
     shoppingPresenceHeartbeat = null;
@@ -1100,7 +1104,7 @@ function renderNetworkAvatars() {
     }
 }
 
-// --- Map Overlay List Logic ---
+// --- Map overlay shopping list ---
 function renderMapList() {
     const mapList = document.getElementById('map-grocery-list');
     const mapCount = document.getElementById('map-cart-count');
@@ -1221,7 +1225,7 @@ function renderMapList() {
     });
 }
 
-// --- Expose functions to window for index.html / views inline handlers ---
+// --- Action bridge used by route-rendered buttons ---
 
 window.refreshDynamicUI = () => {
     // Re-trigger auth UI checks
@@ -1357,6 +1361,7 @@ async function addItemToState(newItem) {
     newItem.createdAt ||= Date.now();
     newItem.updatedAt ||= newItem.createdAt;
 
+    // Apply optimistically, then roll back if the active sharing channel rejects it.
     addGroceryItem(newItem);
 
     if (state.syncMode === 'CLOUD') {
@@ -1394,7 +1399,7 @@ async function addItemToState(newItem) {
     return true;
 }
 
-// Wake Lock to keep screen on while tracking
+// Keep the screen awake while the live radar is actively tracking.
 let wakeLock = null;
 
 async function requestWakeLock() {
@@ -1429,7 +1434,7 @@ document.addEventListener('visibilitychange', async () => {
     }
 });
 
-// GPS Tracking setup function
+// Wire the route-rendered GPS button to tracking, permissions, and presence state.
 window.setupGPSButton = (startBtn, statusText, indicator) => {
     const updateTrackingAppearance = tracking => {
         const label = startBtn?.querySelector('span:last-child');
@@ -1558,7 +1563,7 @@ window.setupGPSButton = (startBtn, statusText, indicator) => {
     });
 };
 
-// --- PWA Installation Logic ---
+// --- PWA installation and service-worker lifecycle ---
 let deferredPrompt = null;
 let installPromptInProgress = false;
 let installedInCurrentSession = false;
@@ -1671,12 +1676,11 @@ function isGeoGoServiceWorkerRegistration(registration) {
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD && !window.__GEO_GO_STATIC_FALLBACK__) {
-    runWhenWindowLoaded(() => {
-        const appBaseUrl = new URL('./', document.baseURI);
-        const serviceWorkerUrl = new URL('service-worker.js', appBaseUrl);
-        navigator.serviceWorker.register(serviceWorkerUrl.href, { scope: appBaseUrl.href }).catch(error => {
-            console.warn('Service worker registration failed:', error);
-        });
+    // Register before images and map tiles finish so system notifications are ready sooner.
+    const appBaseUrl = new URL('./', document.baseURI);
+    const serviceWorkerUrl = new URL('service-worker.js', appBaseUrl);
+    navigator.serviceWorker.register(serviceWorkerUrl.href, { scope: appBaseUrl.href }).catch(error => {
+        console.warn('Service worker registration failed:', error);
     });
 } else if ('serviceWorker' in navigator && import.meta.env.DEV) {
     // Production caching must never intercept Vite's live CSS/module graph.

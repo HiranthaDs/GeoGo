@@ -12,7 +12,11 @@ import {
     showStoreSelectorModal,
     showToast
 } from '../ui/notificationsUI.js';
-import { ensureLargeAreaCache, getLocalMapCache } from '../services/mapCacheService.js';
+import {
+    ensureLargeAreaCache,
+    getLocalMapCache,
+    isMapCacheFresh
+} from '../services/mapCacheService.js';
 import {
     announceNearbyStore,
     announceShopFound
@@ -24,13 +28,17 @@ import {
     getStoresWithinRadius
 } from './radarUtils.js';
 import { canBuyItemAtStore } from './storeMatching.js';
+import { ProximityAlertTracker } from './proximityAlertTracker.js';
 
 export { calculateDistance } from './radarUtils.js';
 
 const DISCOVERY_REPEAT_COOLDOWN_MS = 5 * 60 * 1000;
-const voiceNotificationAttempts = new Set();
-const lastDiscoveryNotificationAt = new Map();
-let knownNearbyStoreKeys = new Set();
+const SYSTEM_NOTIFICATION_TTL_MS = 60 * 1000;
+const proximityAlertTracker = new ProximityAlertTracker({
+    entryRadiusMeters: SEARCH_RADIUS_METERS,
+    exitRadiusMeters: SEARCH_RADIUS_METERS + 50,
+    cooldownMs: DISCOVERY_REPEAT_COOLDOWN_MS
+});
 let latestNearbyStores = [];
 let selectedStoreSnapshot = null;
 let currentRouteStoreId = null;
@@ -42,12 +50,18 @@ let geolocationWatchId = null;
 let fallbackIntervalId = null;
 let fallbackRequestSession = null;
 let selectorActive = false;
+// Guarded IP and cache callbacks ignore work from an older tracking session.
 let radarSession = 0;
-let radarScanPromise = null;
-let pendingRadarScan = null;
 let pendingSystemNotification = null;
+let systemNotificationSequence = 0;
+const systemNotificationDeliveries = new Map();
+let notificationServiceWorkerRegistration = null;
 let currentLocationMode = 'none';
 let currentLocationAccuracy = null;
+let currentAllowProximityAlerts = false;
+let isRadarScanning = false;
+let pendingCacheRefresh = null;
+let cacheRefreshWorker = null;
 
 function getRouteStoreId(store) {
     return getStoreKey(store);
@@ -99,44 +113,87 @@ function buildDiscoveryNotificationBody(store, additionalShopCount = 0) {
     return `${storeName} is ${distance}m away.${itemText}${shopsText}`;
 }
 
-async function queueSystemNotification(title, options) {
-    pendingSystemNotification = { title, options };
-    const delivered = await sendSystemNotification(title, options);
-    if (delivered && pendingSystemNotification?.title === title) {
-        pendingSystemNotification = null;
+function deliverSystemNotification(notification) {
+    if (!notification || pendingSystemNotification?.id !== notification.id) {
+        return Promise.resolve(false);
     }
-    return delivered;
+    if (Date.now() - notification.createdAt > SYSTEM_NOTIFICATION_TTL_MS) {
+        pendingSystemNotification = null;
+        return Promise.resolve(false);
+    }
+    if (systemNotificationDeliveries.has(notification.id)) {
+        // Permission and service-worker readiness can trigger the same flush;
+        // share its promise so one discovery produces one system notification.
+        return systemNotificationDeliveries.get(notification.id);
+    }
+
+    const delivery = sendSystemNotification(notification.title, notification.options)
+        .then(delivered => {
+            if (delivered && pendingSystemNotification?.id === notification.id) {
+                pendingSystemNotification = null;
+            }
+            return delivered;
+        })
+        .finally(() => {
+            systemNotificationDeliveries.delete(notification.id);
+        });
+    systemNotificationDeliveries.set(notification.id, delivery);
+    return delivery;
+}
+
+function queueSystemNotification(title, options) {
+    const notification = {
+        id: ++systemNotificationSequence,
+        title,
+        options,
+        createdAt: Date.now()
+    };
+    pendingSystemNotification = notification;
+    void deliverSystemNotification(notification);
+    return notification.id;
 }
 
 function flushPendingSystemNotification() {
-    if (!pendingSystemNotification || !("Notification" in window) || Notification.permission !== 'granted') {
+    if (!pendingSystemNotification || !("Notification" in window)) return false;
+    if (Notification.permission === 'denied') {
+        pendingSystemNotification = null;
         return false;
     }
-    const pending = { ...pendingSystemNotification };
-    queueSystemNotification(pending.title, pending.options);
+    if (Notification.permission !== 'granted') return false;
+
+    void deliverSystemNotification(pendingSystemNotification);
+    return true;
+}
+
+function prepareSystemNotificationDelivery() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return false;
+
+    Promise.resolve(navigator.serviceWorker.ready)
+        .then(registration => {
+            if (!registration?.showNotification) return;
+            notificationServiceWorkerRegistration = registration;
+            flushPendingSystemNotification();
+        })
+        .catch(error => {
+            console.warn('Notification service worker is not ready:', error);
+        });
     return true;
 }
 
 if (typeof window !== 'undefined') {
-    window.addEventListener('notification-permission-granted', flushPendingSystemNotification);
+    window.addEventListener('notification-permission-granted', () => {
+        prepareSystemNotificationDelivery();
+        flushPendingSystemNotification();
+    });
+    prepareSystemNotificationDelivery();
 }
 
 function notifyNewNearbyStores(newlyEnteredStores) {
-    const now = Date.now();
-    const eligibleStores = newlyEnteredStores.filter(store => (
-        now - (lastDiscoveryNotificationAt.get(getStoreKey(store)) || 0) >= DISCOVERY_REPEAT_COOLDOWN_MS
-    ));
-    if (!eligibleStores.length) return false;
+    if (!newlyEnteredStores.length) return false;
 
-    eligibleStores.forEach(store => lastDiscoveryNotificationAt.set(getStoreKey(store), now));
-    const primaryStore = eligibleStores[0];
+    const primaryStore = newlyEnteredStores[0];
     const additionalShopCount = Math.max(0, latestNearbyStores.length - 1);
-    const voiceKey = `discovery:${getStoreKey(primaryStore)}`;
-
-    if (!voiceNotificationAttempts.has(voiceKey)) {
-        voiceNotificationAttempts.add(voiceKey);
-        announceShopFound(primaryStore, additionalShopCount);
-    }
+    announceShopFound(primaryStore, additionalShopCount);
 
     showShopDiscoveryAlert(
         primaryStore,
@@ -189,10 +246,11 @@ export function getRadarSnapshot() {
         selectedStore: selectedStoreSnapshot ? { ...selectedStoreSnapshot } : null,
         radiusMeters: SEARCH_RADIUS_METERS,
         tracking: geolocationWatchId !== null || fallbackIntervalId !== null || fallbackRequestSession !== null,
+        isScanning: isRadarScanning,
         locationReady: currentLat !== null && currentLng !== null,
         locationMode: currentLocationMode,
         locationAccuracy: currentLocationAccuracy,
-        proximityAlertsEnabled: currentLocationMode === 'precise'
+        proximityAlertsEnabled: currentAllowProximityAlerts
     };
 }
 
@@ -257,7 +315,7 @@ export async function forceRadarUpdate() {
     await processRadar(currentLat, currentLng, currentStatusCallback, {
         locationMode: currentLocationMode,
         accuracy: currentLocationAccuracy,
-        allowProximityAlerts: currentLocationMode === 'precise'
+        allowProximityAlerts: currentAllowProximityAlerts
     });
     return true;
 }
@@ -265,49 +323,28 @@ export async function forceRadarUpdate() {
 export async function sendSystemNotification(title, options) {
     if (!("Notification" in window) || Notification.permission !== 'granted') return false;
 
-    try {
-        if ('serviceWorker' in navigator) {
-            const registration = await Promise.race([
-                navigator.serviceWorker.ready,
-                new Promise((_, reject) => setTimeout(() => reject(new Error('Service worker timeout')), 1500))
-            ]);
-            await registration.showNotification(title, options);
-        } else {
-            new Notification(title, options);
+    if (notificationServiceWorkerRegistration?.showNotification) {
+        try {
+            await notificationServiceWorkerRegistration.showNotification(title, options);
+            return true;
+        } catch (error) {
+            notificationServiceWorkerRegistration = null;
+            console.warn('Service-worker notification failed; trying foreground delivery:', error);
         }
+    }
+
+    try {
+        new Notification(title, options);
         return true;
     } catch (error) {
-        try {
-            new Notification(title, options);
-            return true;
-        } catch (fallbackError) {
-            console.warn('Unable to show system notification:', fallbackError);
-            return false;
-        }
+        // Mobile browsers commonly require service-worker delivery. Keep the
+        // alert pending and flush it as soon as the worker becomes active.
+        prepareSystemNotificationDelivery();
+        return false;
     }
 }
 
-async function runRadarScan(lat, lng, statusCallback, session, scanOptions = {}) {
-    currentLat = Number(lat);
-    currentLng = Number(lng);
-    currentStatusCallback = statusCallback;
-    currentLocationMode = scanOptions.locationMode || 'precise';
-    currentLocationAccuracy = Number.isFinite(Number(scanOptions.accuracy))
-        ? Math.max(0, Math.round(Number(scanOptions.accuracy)))
-        : null;
-    const allowProximityAlerts = scanOptions.allowProximityAlerts !== false
-        && currentLocationMode === 'precise';
-
-    try {
-        updateMap(currentLat, currentLng);
-    } catch (error) {
-        // Shop detection and notifications must continue even if map tiles or
-        // the map library are temporarily unavailable on a mobile connection.
-        console.warn('Map rendering unavailable; radar will continue:', error);
-    }
-    await ensureLargeAreaCache(currentLat, currentLng, statusCallback);
-    if (session !== radarSession) return;
-
+function evaluateAndRenderStores(allowProximityAlerts, statusCallback) {
     const activeItems = state.groceryItems.filter(item => !item.completed);
     const localMapCache = getLocalMapCache();
 
@@ -330,14 +367,14 @@ async function runRadarScan(lat, lng, statusCallback, session, scanOptions = {})
 
     const allMatchedStores = dedupeAndSortStores(matchedStores);
     latestNearbyStores = getStoresWithinRadius(allMatchedStores, SEARCH_RADIUS_METERS);
-    const nearbyKeys = new Set(latestNearbyStores.map(getStoreKey));
-    const newlyEnteredStores = latestNearbyStores.filter(store => !knownNearbyStoreKeys.has(getStoreKey(store)));
-    knownNearbyStoreKeys.forEach(key => {
-        if (!nearbyKeys.has(key)) voiceNotificationAttempts.delete(`discovery:${key}`);
+    // Feed the tracker the full distance set so it can observe stores crossing
+    // the wider exit boundary even after they leave the visible 500 m list.
+    const newlyEnteredStores = proximityAlertTracker.update(allMatchedStores, {
+        alertsEnabled: allowProximityAlerts && activeItems.length > 0,
+        accuracy: currentLocationAccuracy
     });
-    knownNearbyStoreKeys = allowProximityAlerts ? nearbyKeys : new Set();
 
-    if (allowProximityAlerts && newlyEnteredStores.length > 0 && activeItems.length > 0) {
+    if (newlyEnteredStores.length > 0) {
         notifyNewNearbyStores(newlyEnteredStores);
     }
 
@@ -372,17 +409,25 @@ async function runRadarScan(lat, lng, statusCallback, session, scanOptions = {})
         const distanceMoved = lastRouteUpdateLocation
             ? calculateDistance(currentLat, currentLng, lastRouteUpdateLocation.lat, lastRouteUpdateLocation.lng)
             : Infinity;
+        // Route recalculation is much more expensive than distance updates, so
+        // refresh it only after meaningful movement.
         if (distanceMoved > 20) {
-            const routeResult = await drawRoute(
+            const routeUpdateLocation = { lat: currentLat, lng: currentLng };
+            lastRouteUpdateLocation = routeUpdateLocation;
+            void drawRoute(
                 currentLat,
                 currentLng,
                 selectedStore.lat,
                 selectedStore.lon,
                 { storeName: selectedStore.name || 'Selected shop', fitRoute: false }
-            );
-            if (routeResult.success) {
-                lastRouteUpdateLocation = { lat: currentLat, lng: currentLng };
-            }
+            ).then(routeResult => {
+                if (!routeResult.success && lastRouteUpdateLocation === routeUpdateLocation) {
+                    lastRouteUpdateLocation = null;
+                }
+            }).catch(error => {
+                if (lastRouteUpdateLocation === routeUpdateLocation) lastRouteUpdateLocation = null;
+                console.warn('Unable to refresh the selected shop route:', error);
+            });
         }
     } else if (currentRouteStoreId) {
         clearSelectedStore();
@@ -396,59 +441,131 @@ async function runRadarScan(lat, lng, statusCallback, session, scanOptions = {})
     updateDistanceIndicator(nearestStore);
     dispatchRadarSnapshot();
 
-    if (activeItems.length === 0) {
-        statusCallback(
-            state.groceryItems.some(item => item.completed)
-                ? 'Your shopping list is complete'
-                : 'Add items to find matching shops',
-            'text-primary'
-        );
-    } else if (!allowProximityAlerts) {
-        const accuracyText = currentLocationAccuracy ? ` (${currentLocationAccuracy}m accuracy)` : '';
-        statusCallback(`Approximate area${accuracyText} · alerts paused until GPS improves`, 'text-amber-700');
-    } else if (latestNearbyStores.length > 0) {
-        statusCallback(`${latestNearbyStores.length} matching shop${latestNearbyStores.length === 1 ? '' : 's'} within 500m`, 'text-emerald-700');
-    } else {
-        statusCallback('Scanning for matching shops within 500m…', 'text-slate-text');
-        voiceNotificationAttempts.clear();
+    if (typeof statusCallback === 'function') {
+        if (activeItems.length === 0) {
+            statusCallback(
+                state.groceryItems.some(item => item.completed)
+                    ? 'Your shopping list is complete'
+                    : 'Add items to find matching shops',
+                'text-primary'
+            );
+        } else if (!allowProximityAlerts) {
+            const accuracyText = currentLocationAccuracy ? ` (${currentLocationAccuracy}m accuracy)` : '';
+            statusCallback(`Approximate area${accuracyText} · alerts paused until GPS improves`, 'text-amber-700');
+        } else if (latestNearbyStores.length > 0) {
+            statusCallback(`${latestNearbyStores.length} matching shop${latestNearbyStores.length === 1 ? '' : 's'} within 500m`, 'text-emerald-700');
+        } else if (isRadarScanning) {
+            statusCallback('Searching for matching shops within 500m…', 'text-slate-text');
+        } else {
+            statusCallback('No matching shops found within 500m', 'text-slate-text');
+        }
     }
 }
 
-export function processRadar(lat, lng, statusCallback, scanOptions = {}) {
-    pendingRadarScan = {
-        lat: Number(lat),
-        lng: Number(lng),
-        statusCallback,
-        session: radarSession,
-        scanOptions
-    };
+function setRadarScanning(scanning) {
+    const nextValue = Boolean(scanning);
+    if (isRadarScanning === nextValue) return;
+    isRadarScanning = nextValue;
+    dispatchRadarSnapshot();
+}
 
-    if (!radarScanPromise) {
-        radarScanPromise = (async () => {
-            while (pendingRadarScan && pendingRadarScan.session === radarSession) {
-                const scan = pendingRadarScan;
-                pendingRadarScan = null;
-                try {
-                    await runRadarScan(scan.lat, scan.lng, scan.statusCallback, scan.session, scan.scanOptions);
-                } catch (error) {
-                    console.warn('Radar scan failed and will retry on the next location update:', error);
-                    scan.statusCallback?.('RADAR RETRYING...', 'text-orange-500');
-                }
+function scheduleCacheRefresh(lat, lng, statusCallback, session) {
+    // Keep at most one network worker and replace queued coordinates with the
+    // newest fix; intermediate GPS points provide no additional cache coverage.
+    pendingCacheRefresh = { lat, lng, statusCallback, session };
+    if (cacheRefreshWorker) return cacheRefreshWorker;
+
+    cacheRefreshWorker = (async () => {
+        while (pendingCacheRefresh) {
+            const refresh = pendingCacheRefresh;
+            pendingCacheRefresh = null;
+            if (refresh.session !== radarSession) continue;
+            if (isMapCacheFresh(refresh.lat, refresh.lng)) continue;
+
+            setRadarScanning(true);
+            let refreshed = false;
+            try {
+                refreshed = await ensureLargeAreaCache(refresh.lat, refresh.lng, refresh.statusCallback);
+            } catch (error) {
+                console.warn('Shop cache refresh failed:', error);
             }
-        })().finally(() => {
-            radarScanPromise = null;
-            if (pendingRadarScan && pendingRadarScan.session === radarSession) {
-                processRadar(
-                    pendingRadarScan.lat,
-                    pendingRadarScan.lng,
-                    pendingRadarScan.statusCallback,
-                    pendingRadarScan.scanOptions
-                );
+
+            if (refresh.session !== radarSession) continue;
+
+            // The cache request may have taken several seconds. Always evaluate
+            // its result against the newest GPS fix, never the old request fix.
+            if (currentLat !== null && currentLng !== null) {
+                runRadarScan(currentLat, currentLng, currentStatusCallback, radarSession, {
+                    locationMode: currentLocationMode,
+                    accuracy: currentLocationAccuracy,
+                    allowProximityAlerts: currentAllowProximityAlerts,
+                    refreshCache: false
+                });
             }
-        });
+
+            // Do not loop through failed public API requests without a new GPS
+            // update. A later fix will schedule the next safe retry.
+            if (!refreshed) {
+                pendingCacheRefresh = null;
+                break;
+            }
+        }
+    })().finally(() => {
+        cacheRefreshWorker = null;
+        setRadarScanning(false);
+        if (currentLat !== null && currentLng !== null && currentStatusCallback) {
+            evaluateAndRenderStores(currentAllowProximityAlerts, currentStatusCallback);
+        }
+        if (pendingCacheRefresh) {
+            const refresh = pendingCacheRefresh;
+            pendingCacheRefresh = null;
+            scheduleCacheRefresh(refresh.lat, refresh.lng, refresh.statusCallback, refresh.session);
+        }
+    });
+
+    return cacheRefreshWorker;
+}
+
+function runRadarScan(lat, lng, statusCallback, session, scanOptions = {}) {
+    if (session !== radarSession) return false;
+    const numericLat = Number(lat);
+    const numericLng = Number(lng);
+    if (!Number.isFinite(numericLat) || !Number.isFinite(numericLng)) return false;
+
+    currentLat = numericLat;
+    currentLng = numericLng;
+    currentStatusCallback = statusCallback;
+    currentLocationMode = scanOptions.locationMode || 'precise';
+    currentLocationAccuracy = Number.isFinite(Number(scanOptions.accuracy))
+        ? Math.max(0, Math.round(Number(scanOptions.accuracy)))
+        : null;
+    currentAllowProximityAlerts = scanOptions.allowProximityAlerts !== false;
+
+    try {
+        updateMap(currentLat, currentLng, { forceRecenter: true });
+    } catch (error) {
+        console.warn('Map rendering unavailable; radar will continue:', error);
     }
 
-    return radarScanPromise;
+    // Detection runs before any network work. This keeps every GPS fix on the
+    // immediate path even when Overpass or route services are slow.
+    evaluateAndRenderStores(currentAllowProximityAlerts, statusCallback);
+
+    if (scanOptions.refreshCache !== false) {
+        scheduleCacheRefresh(currentLat, currentLng, statusCallback, session);
+    }
+    return true;
+}
+
+export function processRadar(lat, lng, statusCallback, scanOptions = {}) {
+    try {
+        const processed = runRadarScan(lat, lng, statusCallback, radarSession, scanOptions);
+        return Promise.resolve(processed);
+    } catch (error) {
+        console.warn('Radar scan failed and will retry on the next location update:', error);
+        statusCallback?.('RADAR RETRYING...', 'text-orange-500');
+        return Promise.resolve(false);
+    }
 }
 
 function updateDistanceIndicator(store) {
@@ -501,9 +618,12 @@ export function toggleTracking(onStatusUpdate, onStart, onError) {
         stopTrackingSources();
         currentStatusCallback = null;
         radarSession += 1;
-        pendingRadarScan = null;
+        pendingCacheRefresh = null;
+        proximityAlertTracker.reset();
         currentLocationMode = 'none';
         currentLocationAccuracy = null;
+        currentAllowProximityAlerts = false;
+        setRadarScanning(false);
         dispatchRadarSnapshot();
         return false;
     }
@@ -513,11 +633,12 @@ export function toggleTracking(onStatusUpdate, onStart, onError) {
         return false;
     }
 
-    voiceNotificationAttempts.clear();
-    lastDiscoveryNotificationAt.clear();
-    knownNearbyStoreKeys.clear();
+    // Re-arm entry detection, but preserve cooldown timestamps so toggling the
+    // radar cannot spam the same shop alert.
+    proximityAlertTracker.reset();
     radarSession += 1;
-    pendingRadarScan = null;
+    pendingCacheRefresh = null;
+    prepareSystemNotificationDelivery();
     onStart();
     geolocationWatchId = navigator.geolocation.watchPosition(
         position => {
@@ -526,12 +647,14 @@ export function toggleTracking(onStatusUpdate, onStart, onError) {
             processRadar(position.coords.latitude, position.coords.longitude, onStatusUpdate, {
                 locationMode: isPrecise ? 'precise' : 'approximate',
                 accuracy,
-                allowProximityAlerts: isPrecise
+                // Coarser GPS fixes use the tracker's conservative
+                // distance+accuracy check instead of pausing every alert.
+                allowProximityAlerts: Number.isFinite(accuracy)
             });
         },
         error => {
             console.warn('GPS Error', error);
-            if (error.code === 1 || error.code === 2) {
+            if (error.code === 1) {
                 onStatusUpdate('GPS unavailable · showing an approximate area', 'text-amber-700');
                 if (geolocationWatchId !== null) {
                     navigator.geolocation.clearWatch(geolocationWatchId);
@@ -540,6 +663,10 @@ export function toggleTracking(onStatusUpdate, onStart, onError) {
                 fallbackRequestSession = radarSession;
                 fallbackToIPLocation(onStatusUpdate, radarSession);
                 dispatchRadarSnapshot();
+            } else if (error.code === 2) {
+                // POSITION_UNAVAILABLE is normally transient. Keep watching so
+                // the next GPS fix can still produce a proximity alert.
+                onStatusUpdate('GPS signal unavailable; tracking is still trying', 'text-amber-700');
             } else {
                 onStatusUpdate('GPS timed out · tracking will keep trying', 'text-error');
             }

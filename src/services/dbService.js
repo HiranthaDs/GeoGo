@@ -272,6 +272,8 @@ function readPendingCloudCart(roomId, accountEmail = getCurrentEmail()) {
 function queuePendingCloudCart(roomId, items, deleteIds = []) {
     const previous = readPendingCloudCart(roomId);
     const token = `${Date.now()}-${++pendingCartSequence}`;
+    // Fold repeated offline saves into one newest-wins snapshot while retaining
+    // deletion tombstones until Firestore acknowledges them.
     const pending = {
         token,
         accountEmail: getCurrentEmail(),
@@ -294,6 +296,8 @@ function queuePendingCloudCart(roomId, items, deleteIds = []) {
 function clearPendingCloudCart(roomId, token, accountEmail = getCurrentEmail()) {
     try {
         const pending = readPendingCloudCart(roomId, accountEmail);
+        // Remove only the generation that was flushed; a newer save may have
+        // replaced the outbox while the transaction was in flight.
         if (!pending || pending.token === token) localStorage.removeItem(getPendingCartKey(roomId, accountEmail));
     } catch {}
 }
@@ -303,6 +307,8 @@ async function flushPendingCloudCart(roomId) {
     const accountEmail = getCurrentEmail();
     const adminPhoto = state.isAdmin ? (state.globalUserContext.photo || null) : null;
     const flushKey = `${roomId}:${accountEmail}`;
+    // Serialize writes per account-room pair so revisions and tombstones are
+    // merged in transaction order.
     if (pendingCartFlushes.has(flushKey)) return pendingCartFlushes.get(flushKey);
 
     let continueAfterFlush = false;
@@ -422,6 +428,8 @@ function scheduleCloudSubcollectionRetry(roomId, { immediate = false } = {}) {
         clearTimeout(cloudSubcollectionRetryTimer);
         cloudSubcollectionRetryTimer = null;
     }
+    // Recreate the secondary listeners with bounded backoff; the primary room
+    // listener keeps the cart usable meanwhile.
     const delay = immediate
         ? 0
         : Math.min(30_000, 2_000 * (2 ** Math.min(cloudSubcollectionRetryAttempt, 4)));
@@ -858,6 +866,8 @@ export async function joinCloudRoom(roomId, adminName, { restoring = false } = {
     };
     if (!joiningProfile.uid) return false;
     const joinToken = {};
+    // The opaque token prevents an earlier join from committing UI state after
+    // an account change or a newer join attempt.
     joiningRoomId = roomId;
     joiningRoomAccount = joiningEmail;
     joiningRoomToken = joinToken;
@@ -915,6 +925,8 @@ export async function joinCloudRoom(roomId, adminName, { restoring = false } = {
             adminPhoto: result.admin ? (state.globalUserContext.photo || null) : result.room.adminPhoto
         };
         const pendingCart = readPendingCloudCart(roomId);
+        // Overlay unsent local work before rendering the first cloud snapshot so
+        // an offline edit never flashes away during reconnection.
         const roomItems = mergeCloudItems(
             Array.isArray(joinedRoom.items) ? joinedRoom.items : [],
             pendingCart?.items || [],
@@ -1301,6 +1313,8 @@ export async function saveShoppingPresenceToCloud(active, presence = {}, { silen
                     maxDevices: MAX_PRESENCE_DEVICES_PER_MEMBER
                 }
             );
+            // The server-timestamp lease supplies cross-device freshness while
+            // the device array preserves which installations are still active.
             transaction.set(memberStateRef, {
                 ...result.member,
                 ...profile,
@@ -1421,6 +1435,8 @@ export async function clearCloudLifetimeHistory(clearedAt = Date.now()) {
         const roomId = state.currentCloudRoomId;
         const roomRef = getRoomRef(roomId);
         const cutoff = Number(clearedAt) || Date.now();
+        // The logical cutoff is authoritative; batched deletion below is only
+        // storage cleanup and may safely retry later.
         await runTransaction(db, async transaction => {
             const roomSnapshot = await transaction.get(roomRef);
             if (!roomSnapshot.exists() || !isRoomAdmin(roomSnapshot.data())) throw new Error('room-access-denied');

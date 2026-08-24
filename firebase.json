@@ -8,7 +8,7 @@
   "auth": {
     "providers": {
       "googleSignIn": {
-        "oAuthBrandDisplayName": "My App",
+        "oAuthBrandDisplayName": "Geo Go",
         "supportEmail": "hiranthadiass4@gmail.com"
       }
     }

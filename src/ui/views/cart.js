@@ -88,6 +88,7 @@ export function renderCart() {
         </section>
     `;
 
+    // Bind after the router attaches this subtree; main.js owns the mutation bridges.
     setTimeout(() => {
         window.renderList?.();
         container.querySelector('#item-input')?.addEventListener('keydown', event => {

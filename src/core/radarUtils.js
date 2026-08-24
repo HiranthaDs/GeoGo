@@ -19,6 +19,8 @@ export function getStoreKey(store) {
     const safeLat = Number.isFinite(lat) ? lat.toFixed(5) : 'unknown-lat';
     const safeLon = Number.isFinite(lon) ? lon.toFixed(5) : 'unknown-lon';
 
+    // Five decimals are precise enough to distinguish storefronts while
+    // collapsing duplicate node/way results for the same mapped location.
     return `${name}:${safeLat},${safeLon}`;
 }
 
@@ -30,6 +32,8 @@ export function dedupeAndSortStores(stores = []) {
 
         const key = getStoreKey(store);
         const existing = uniqueStores.get(key);
+        // Keep the nearest duplicate because distance drives both entry alerts
+        // and the order presented to the shopper.
         if (!existing || Number(store.distance) < Number(existing.distance)) {
             uniqueStores.set(key, store);
         }

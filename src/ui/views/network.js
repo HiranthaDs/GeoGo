@@ -13,6 +13,7 @@ import { showToast } from '../notificationsUI.js';
 import { renderCloudInvites } from '../lobbyUI.js';
 
 function isSignedIn() {
+    // Anonymous/default identity is not considered a signed-in account.
     return Boolean(
         state.globalUserContext?.uid
         && state.globalUserContext?.name
@@ -246,6 +247,7 @@ export function renderNetwork() {
     const joinLocalButton = container.querySelector('#network-join-local');
 
     joinPin?.addEventListener('input', () => {
+        // Normalize paste and mobile-keyboard input before it reaches peer setup.
         joinPin.value = joinPin.value.replace(/\D/g, '').slice(0, 4);
     });
 
@@ -285,6 +287,7 @@ export function renderNetwork() {
 
     const getMode = () => getSharingMode();
 
+    // One primary action adapts to the current authority and sharing transport.
     const updatePrimaryAction = (mode = getMode()) => {
         const icon = container.querySelector('#network-primary-icon');
         const label = container.querySelector('#network-primary-label');
@@ -425,6 +428,7 @@ export function renderNetwork() {
         if (icon) icon.innerText = installState.installed ? 'check_circle' : 'download';
     };
     if (window._geoGoInstallAvailabilityListener) {
+        // Route remounts replace callbacks that close over the previous container.
         window.removeEventListener('pwa-install-available', window._geoGoInstallAvailabilityListener);
         window.removeEventListener('appinstalled', window._geoGoInstallAvailabilityListener);
         window.removeEventListener('pwa-install-state-changed', window._geoGoInstallAvailabilityListener);
@@ -438,6 +442,7 @@ export function renderNetwork() {
     if (window._geoGoNetworkAuthObserver) {
         window._geoGoNetworkAuthObserver.disconnect();
     }
+    // Auth UI owns the login button; observe its visibility to refresh sibling actions.
     window._geoGoNetworkAuthObserver = new MutationObserver(refreshSignedInActions);
     if (loginButton) {
         window._geoGoNetworkAuthObserver.observe(loginButton, { attributes: true, attributeFilter: ['class'] });
@@ -479,6 +484,7 @@ export function renderNetwork() {
         const voices = getAvailableNotificationVoices();
         const selectedURI = getVoiceNotificationPreferences().voiceURI;
         const optionsSignature = voices.map(voice => voice.voiceURI).join('|');
+        // Browser voices arrive asynchronously; rebuild only when that inventory changes.
         if (voiceSelect.dataset.signature !== optionsSignature) {
             voiceSelect.replaceChildren();
             voices.forEach(voice => {
@@ -525,6 +531,7 @@ export function renderNetwork() {
     });
 
     if (window._geoGoNetworkVoiceListener) {
+        // Keep a single live listener across Network route remounts.
         window.removeEventListener('voice-notification-status-changed', window._geoGoNetworkVoiceListener);
     }
     window._geoGoNetworkVoiceListener = refreshVoiceControls;
@@ -547,7 +554,7 @@ export function renderNetwork() {
         });
     };
 
-    // dbService and peerService use this hook to refresh the currently mounted view.
+    // Services publish through one bridge; each route mount replaces its DOM-owning closure.
     window.updateNetworkUI = (mode, pin, message) => {
         const modeBadge = container.querySelector('#network-mode-badge');
         const roleBadge = container.querySelector('#network-mode-role');
@@ -640,6 +647,7 @@ export function renderNetwork() {
     window.updateNetworkUI(currentMode, currentPin);
 
     setTimeout(() => {
+        // Invite updates can precede this route, so replay the last pending snapshot.
         if (window._pendingCloudInvites) {
             renderCloudInvites(window._pendingCloudInvites);
         }

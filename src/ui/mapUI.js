@@ -3,6 +3,7 @@ import 'leaflet/dist/leaflet.css';
 import { SEARCH_RADIUS_METERS } from '../config/constants.js';
 import { calculateDistance, getStoreKey } from '../core/radarUtils.js';
 
+// Leaflet state outlives route DOM; the router reparents its persistent container.
 let map = null;
 let userMarker = null;
 let geofenceCircle = null;
@@ -53,6 +54,7 @@ function createMap(lat, lng, zoom) {
     storeLayerGroup = L.layerGroup().addTo(map);
 
     map.on('dragstart zoomstart', () => {
+        // Respect a viewport the user positioned until they explicitly recenter.
         followUser = false;
     });
     return true;
@@ -64,7 +66,7 @@ export function initializeMap() {
     return true;
 }
 
-export function updateMap(lat, lng) {
+export function updateMap(lat, lng, { forceRecenter = false } = {}) {
     const numericLat = Number(lat);
     const numericLng = Number(lng);
     if (!Number.isFinite(numericLat) || !Number.isFinite(numericLng)) return false;
@@ -87,12 +89,11 @@ export function updateMap(lat, lng) {
         geofenceCircle.setLatLng([numericLat, numericLng]);
     }
 
-    if (firstUserFix) {
+    if (firstUserFix || forceRecenter || (followUser && !routePolyline)) {
         followUser = true;
-        map.setView([numericLat, numericLng], 16);
-    } else if (followUser && !routePolyline) {
-        map.setView([numericLat, numericLng]);
+        map.setView([numericLat, numericLng], Math.max(map.getZoom(), 16));
     }
+    requestAnimationFrame(() => map?.invalidateSize());
     return true;
 }
 
@@ -105,6 +106,7 @@ export function recenterMap() {
 
 export function showMapMarkers(stores, onStoreSelect, { selectedStoreId = null } = {}) {
     if (!storeLayerGroup) return;
+    // Rebuild one owned layer so removed stores and selection styling cannot go stale.
     storeLayerGroup.clearLayers();
 
     stores.forEach(store => {
@@ -135,8 +137,13 @@ export function revealMapContainer() {
 
     mapContainer.classList.remove('hidden');
     setTimeout(() => {
+        // Leaflet must measure only after the persistent container is visible and laid out.
         mapContainer.classList.remove('opacity-0');
-        if (map) map.invalidateSize();
+        initializeMap();
+        if (map) {
+            map.invalidateSize();
+            recenterMap();
+        }
     }, 50);
 }
 
@@ -197,6 +204,7 @@ function showDirectFallback(startLat, startLng, endLat, endLng, fitRoute) {
 export async function drawRoute(startLat, startLng, endLat, endLng, options = {}) {
     if (!map) return { success: false, reason: 'map-not-ready' };
 
+    // Abort old work and sequence responses so a late request cannot replace a newer route.
     const requestId = ++routeRequestSequence;
     if (routeRequestController) routeRequestController.abort();
     routeRequestController = new AbortController();
@@ -254,6 +262,7 @@ export function openExternalDirections() {
 }
 
 export function clearRoute({ fromUser = false } = {}) {
+    // Advancing the sequence also invalidates a response that wins the abort race.
     routeRequestSequence += 1;
     if (routeRequestController) {
         routeRequestController.abort();
@@ -269,5 +278,6 @@ export function clearRoute({ fromUser = false } = {}) {
         badge.classList.add('hidden');
         badge.classList.remove('flex');
     }
+    // Notify selection state only for an explicit UI clear, avoiding update loops.
     if (fromUser && routeClearHandler) routeClearHandler();
 }

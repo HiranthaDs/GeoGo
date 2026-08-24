@@ -32,6 +32,8 @@ export async function setItemNotFoundStatus(id, notFound) {
     };
 
     if (state.syncMode === 'LOCAL' && !state.isAdmin) {
+        // A member changes its optimistic list only after the mutation is safely
+        // accepted into the host-bound outbox.
         const sent = sendItemStatusToHost(id, notFound, details);
         if (!sent) return false;
     }
@@ -49,6 +51,7 @@ export async function setItemNotFoundStatus(id, notFound) {
     if (state.syncMode === 'CLOUD') {
         await saveItemsToCloud(state.groceryItems);
     } else if (state.syncMode === 'LOCAL' && state.isAdmin) {
+        // The nearby host attempts local persistence, then publishes its current snapshot.
         saveToLocalStorage();
         broadcastLocalList();
     } else if (state.syncMode === 'NONE') {

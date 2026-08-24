@@ -1,6 +1,7 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const ANALYTICS_RANGES = Object.freeze([
+    { id: '7d', label: '7 days' },
     { id: '30d', label: '30 days' },
     { id: '90d', label: '90 days' },
     { id: 'year', label: 'This year' },
@@ -31,12 +32,14 @@ function monthKey(date) {
 }
 
 function daysBetween(start, end) {
+    // Compare calendar dates in UTC so daylight-saving shifts do not add/drop a day.
     const utcStart = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
     const utcEnd = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
     return Math.max(1, Math.round((utcEnd - utcStart) / DAY_MS) + 1);
 }
 
 function asDate(value) {
+    // History can come from memory, Firestore Timestamp values, or serialized storage.
     if (value instanceof Date) return new Date(value.getTime());
     if (value && typeof value.toDate === 'function') return value.toDate();
     if (value && Number.isFinite(value.seconds)) {
@@ -84,7 +87,8 @@ function getPeriodBounds(range, now, records) {
     const today = startOfDay(now);
     let start;
 
-    if (range === '90d') start = addDays(today, -89);
+    if (range === '7d') start = addDays(today, -6);
+    else if (range === '90d') start = addDays(today, -89);
     else if (range === 'year') start = new Date(today.getFullYear(), 0, 1);
     else if (range === 'all') start = records.length ? startOfDay(records[records.length - 1].purchasedAt) : today;
     else start = addDays(today, -29);
@@ -106,6 +110,7 @@ function countValues(records, selector) {
 function buildTrend(records, start, end, range) {
     const durationDays = daysBetween(start, end);
 
+    // Long ranges use monthly buckets to keep chart density and rendering bounded.
     if (range === 'year' || (range === 'all' && durationDays > 62)) {
         const buckets = [];
         const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
@@ -154,6 +159,7 @@ function calculateLongestStreak(records) {
     let longest = 1;
     let current = 1;
     for (let index = 1; index < activeDays.length; index += 1) {
+        // Noon avoids local-time boundary anomalies when stepping a date-only key.
         const previous = new Date(`${activeDays[index - 1]}T12:00:00`);
         const expected = dayKey(addDays(previous, 1));
         if (activeDays[index] === expected) {
@@ -167,9 +173,9 @@ function calculateLongestStreak(records) {
 }
 
 function calculatePreviousTotal(records, start, end) {
-    const duration = end.getTime() - start.getTime() + 1;
+    const durationDays = daysBetween(start, end);
     const previousEnd = new Date(start.getTime() - 1);
-    const previousStart = new Date(previousEnd.getTime() - duration + 1);
+    const previousStart = addDays(startOfDay(start), -durationDays);
     return records.filter(record => record.timestamp >= previousStart.getTime() && record.timestamp <= previousEnd.getTime()).length;
 }
 
@@ -183,6 +189,7 @@ function getDayPart(hour) {
 
 export function buildAnalyticsModel(records, range = '30d', nowValue = new Date()) {
     const now = asDate(nowValue) || new Date();
+    // Range IDs can originate in DOM datasets; keep model inputs on the known set.
     const safeRange = ANALYTICS_RANGES.some(option => option.id === range) ? range : '30d';
     const { start, end } = getPeriodBounds(safeRange, now, records);
     const futureCutoff = end.getTime();

@@ -196,6 +196,8 @@ function scheduleLocalMutationRetry() {
 function flushLocalMutationOutbox() {
     if (!hostConnection?.open) return false;
     const records = readLocalMutationOutbox();
+    // Resend until explicit host acknowledgements remove records. Event IDs make
+    // every delivery safe to repeat after a dropped connection.
     records.forEach(mutation => {
         try {
             hostConnection.send(mutation);
@@ -221,6 +223,8 @@ function acknowledgeLocalMutation(eventId) {
 }
 
 function applyMemberHostSnapshot(items, pendingMutations = readLocalMutationOutbox()) {
+    // Preserve the unmodified host snapshot so later acknowledgements can
+    // remove one optimistic overlay without compounding previous overlays.
     lastHostGroceryItems = (Array.isArray(items) ? items : [])
         .filter(item => item && typeof item === 'object')
         .map(item => ({ ...item }));
@@ -585,6 +589,8 @@ async function processHostMutation(conn, candidate) {
         return true;
     }
 
+    // The host serializes, persists, and broadcasts each mutation before ACK;
+    // members therefore never discard work that exists only in host memory.
     const mutation = applyHostMutation(message);
     if (!mutation) return false;
     const savedLocally = saveToLocalStorage();
@@ -604,6 +610,7 @@ function queueHostMutation(conn, message) {
     const normalized = normalizeNearbyMutationMessage(message);
     if (!normalized || queuedHostMutationIds.has(normalized.eventId)) return false;
     queuedHostMutationIds.add(normalized.eventId);
+    // One promise chain preserves arrival order across async cloud/local writes.
     hostMutationQueue = hostMutationQueue
         .catch(() => false)
         .then(() => processHostMutation(conn, normalized))
@@ -741,6 +748,7 @@ function scheduleMemberReconnect(pin) {
     if (!session || session.role !== 'member' || String(session.pin) !== String(pin)) return;
     if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS || reconnectTimer) return;
 
+    // Linear backoff is bounded so a stale saved PIN cannot retry forever.
     reconnectAttempts += 1;
     updateLocalLobbyStatus(`Connection lost. Reconnecting (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})…`, false);
     reconnectTimer = setTimeout(() => {

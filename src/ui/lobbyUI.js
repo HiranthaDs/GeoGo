@@ -22,7 +22,8 @@ export function updateLocalLobbyStatus(msg, isError) {
 
 export function renderCloudInvites(invites) {
     const container = document.getElementById('invites-container');
-    if (!container) return; // Might not exist if we haven't ported it to SPA properly, but we can leave it safe
+    // Invite updates may arrive while the Network route is unmounted.
+    if (!container) return;
     container.replaceChildren();
     
     invites.forEach(invite => {
@@ -40,13 +41,12 @@ export function renderCloudInvites(invites) {
 }
 
 export function showPinDisplay(pinOrText, hideUpgradeBtn = false) {
-    // Update the network tab PIN if it exists
+    // Sharing services can publish state independently of the mounted route.
     const networkPin = document.getElementById('network-current-pin');
     if (networkPin) {
         networkPin.innerText = pinOrText;
     }
     
-    // Update mode badge if it's cloud or local
     const modeBadge = document.getElementById('network-mode-badge');
     if (modeBadge) {
         if (pinOrText === "Cloud Sync") {

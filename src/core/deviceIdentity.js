@@ -16,6 +16,8 @@ export function getDeviceId() {
         localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
         return created;
     } catch {
+        // Privacy modes can block localStorage. Keep one in-memory identity so
+        // presence updates from this page still refer to the same device.
         fallbackDeviceId ||= createDeviceId();
         return fallbackDeviceId;
     }
@@ -49,6 +51,8 @@ function presenceScope(scope) {
     return String(scope || 'anonymous').trim().toLowerCase().replace(/[^a-z0-9@._-]/g, '-') || 'anonymous';
 }
 
+// A scoped stop marker prevents a delayed heartbeat from reviving a trip after
+// this device has explicitly ended it or changed rooms.
 export function getLocalPresenceEndedAt(scope) {
     try {
         return Number(localStorage.getItem(`${PRESENCE_ENDED_STORAGE_PREFIX}${presenceScope(scope)}`)) || 0;
