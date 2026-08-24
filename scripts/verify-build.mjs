@@ -14,6 +14,12 @@ const html = await readFile(path.join(output, 'index.html'), 'utf8');
 const serviceWorker = await readFile(path.join(output, 'service-worker.js'), 'utf8');
 const manifest = JSON.parse(await readFile(path.join(output, 'manifest.json'), 'utf8'));
 const netlifyConfig = await readFile(path.join(root, 'netlify.toml'), 'utf8');
+const requiredHeroImages = [
+    { file: 'highpriority.png', width: 1080, height: 1313 },
+    { file: 'midpriority.png', width: 638, height: 775 },
+    { file: 'cannotfind.png', width: 883, height: 1076 },
+    { file: 'gotocart.png', width: 1080, height: 1313 }
+];
 const moduleUrls = [...html.matchAll(/<script[^>]+type=["']module["'][^>]+src=["']([^"']+)["']/gi)]
     .map(match => match[1]);
 const assetFiles = await readdir(path.join(output, 'assets'));
@@ -59,6 +65,24 @@ for (const required of requiredInstallIcons) {
 await access(path.join(output, 'assets', 'Logo.png'));
 await access(path.join(output, 'assets', 'app-icon.png'));
 await access(path.join(output, 'assets', 'apple-touch-icon.png'));
+for (const required of requiredHeroImages) {
+    const relativeUrl = `/assets/hero images/${required.file}`;
+    const filePath = path.join(output, 'assets', 'hero images', required.file);
+    const png = await readFile(filePath);
+    invariant(
+        png.length >= 24
+            && png[0] === 0x89
+            && png[1] === 0x50
+            && png[2] === 0x4e
+            && png[3] === 0x47,
+        `${relativeUrl} is not a PNG file`
+    );
+    invariant(
+        png.readUInt32BE(16) === required.width && png.readUInt32BE(20) === required.height,
+        `${relativeUrl} dimensions do not match ${required.width}x${required.height}`
+    );
+    invariant(serviceWorker.includes(JSON.stringify(relativeUrl)), `${relativeUrl} is missing from the offline precache`);
+}
 
 let foundApplicationStyles = false;
 for (const url of stylesheetUrls) {
@@ -77,6 +101,7 @@ for (const url of stylesheetUrls) {
 
 invariant(foundApplicationStyles, 'the generated CSS is missing the Geo Go design system');
 const javascriptFiles = assetFiles.filter(file => file.endsWith('.js'));
+const referencedHeroImages = new Set();
 for (const javascriptFile of javascriptFiles) {
     const filePath = path.join(output, 'assets', javascriptFile);
     const source = await readFile(filePath, 'utf8');
@@ -93,7 +118,14 @@ for (const javascriptFile of javascriptFiles) {
     }
 
     invariant(serviceWorker.includes(`/assets/${javascriptFile}`), `/assets/${javascriptFile} is missing from the offline precache`);
+    requiredHeroImages.forEach(required => {
+        if (source.includes(`./assets/hero%20images/${required.file}`)) referencedHeroImages.add(required.file);
+    });
 }
+invariant(
+    requiredHeroImages.every(required => referencedHeroImages.has(required.file)),
+    `the application bundle is missing encoded hero image paths (${[...referencedHeroImages].join(', ') || 'none found'})`
+);
 
 const cacheName = serviceWorker.match(/const CACHE_NAME = '([^']+)'/)?.[1] || '';
 invariant(/^geogo-[a-f0-9]{12}$/.test(cacheName), `the service-worker cache name is not build-specific (${cacheName || 'missing'})`);

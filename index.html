@@ -181,9 +181,9 @@
             <input type="text" id="invite-name-input" autocomplete="name" maxlength="60" placeholder="e.g. Nimal" class="w-full bg-surface-container-low text-on-surface placeholder-outline rounded-xl px-4 py-3 focus:outline-none border border-outline-variant font-body-md">
             <label for="invite-email-input" class="text-[12px] font-bold text-on-surface-variant -mb-2">Google account email</label>
             <input type="email" id="invite-email-input" autocomplete="email" placeholder="family@example.com" class="w-full bg-surface-container-low text-on-surface placeholder-outline rounded-xl px-4 py-3 focus:outline-none border border-outline-variant font-body-md">
-            <div class="flex justify-end gap-3 mt-2">
-                <button type="button" onclick="window.closeInviteModal()" class="btn-quiet">Cancel</button>
-                <button type="button" onclick="window.sendInvite()" class="btn-primary">Send invite</button>
+            <div class="invite-modal-actions">
+                <button id="invite-modal-cancel" type="button" onclick="window.closeInviteModal()" class="btn-quiet">Cancel</button>
+                <button id="invite-modal-send" type="button" onclick="window.sendInvite()" class="btn-primary">Send invite</button>
             </div>
         </div>
     </div>

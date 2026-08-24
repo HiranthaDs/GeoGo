@@ -14,6 +14,8 @@ const DIST_ROOT_MODE = process.argv.includes('--dist-root');
 const SERVE_ROOT = DIST_ROOT_MODE ? DIST : ROOT;
 const EXPECTED_BOOT_MODE = DIST_ROOT_MODE ? 'vite-production' : 'compiled-static-fallback';
 const ASSET_PATH_PREFIX = DIST_ROOT_MODE ? '/assets/' : '/dist/assets/';
+const HERO_CARD_VIEWS = ['high', 'medium', 'not_found', 'all'];
+const HERO_IMAGE_FILES = ['highpriority.png', 'midpriority.png', 'cannotfind.png', 'gotocart.png'];
 const MIME_TYPES = new Map([
     ['.css', 'text/css; charset=utf-8'],
     ['.html', 'text/html; charset=utf-8'],
@@ -311,6 +313,31 @@ async function inspectStaticFallback({ browserPort, origin }) {
         })()`, 'the compiled static fallback and router content');
         await delay(500);
 
+        await waitFor(session, `(() => {
+            const cards = [...document.querySelectorAll('[data-hero-cart-view]')];
+            const images = cards.map(card => card.querySelector('img'));
+            return cards.length === 4
+                && JSON.stringify(cards.map(card => card.dataset.heroCartView)) === ${JSON.stringify(JSON.stringify(HERO_CARD_VIEWS))}
+                && (!${DIST_ROOT_MODE} || images.every(image => image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0));
+        })()`, 'the four compiled dashboard hero cards');
+
+        const builtHeroAssets = await Promise.all(HERO_IMAGE_FILES.map(async file => {
+            const url = new URL(`${ASSET_PATH_PREFIX}hero%20images/${file}`, origin);
+            const response = await fetch(url);
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            return {
+                file,
+                pathname: decodeURIComponent(new URL(response.url).pathname),
+                status: response.status,
+                contentType: response.headers.get('content-type') || '',
+                png: bytes.length >= 8
+                    && bytes[0] === 0x89
+                    && bytes[1] === 0x50
+                    && bytes[2] === 0x4e
+                    && bytes[3] === 0x47
+            };
+        }));
+
         const serviceWorkerState = DIST_ROOT_MODE
             ? await waitFor(session, `(async () => {
                 const registration = await navigator.serviceWorker.getRegistration();
@@ -343,6 +370,9 @@ async function inspectStaticFallback({ browserPort, origin }) {
             const linkedCss = [...document.styleSheets]
                 .map(sheet => sheet.href)
                 .filter(url => url && url.includes('${ASSET_PATH_PREFIX}') && url.split('?')[0].endsWith('.css'));
+            const hero = document.querySelector('.dashboard-hero');
+            const heroCards = [...document.querySelectorAll('[data-hero-cart-view]')];
+            const heroPopup = document.querySelector('#dashboard-hero-popup');
             return {
                 mode: root.dataset.geoGoBootMode || '',
                 booting: root.classList.contains('geo-go-booting'),
@@ -362,6 +392,36 @@ async function inspectStaticFallback({ browserPort, origin }) {
                 rawTailwindVisible: ['@tailwind base', '@tailwind components', '@tailwind utilities']
                     .some(directive => bodyText.toLowerCase().includes(directive)),
                 bootFailureVisible: /Geo Go could not load its interface/i.test(bodyText),
+                hero: {
+                    views: heroCards.map(card => card.dataset.heroCartView),
+                    tags: heroCards.map(card => card.tagName),
+                    hrefs: heroCards.map(card => card.getAttribute('href') || ''),
+                    hasPopups: heroCards.map(card => card.getAttribute('aria-haspopup') || ''),
+                    controls: heroCards.map(card => card.getAttribute('aria-controls') || ''),
+                    accessibleNames: heroCards.map(card => card.getAttribute('aria-label') || ''),
+                    sources: heroCards.map(card => card.querySelector('img')?.getAttribute('src') || ''),
+                    images: heroCards.map(card => {
+                        const image = card.querySelector('img');
+                        const source = image?.currentSrc || image?.src || '';
+                        return {
+                            pathname: source ? decodeURIComponent(new URL(source).pathname) : '',
+                            complete: Boolean(image?.complete),
+                            naturalWidth: image?.naturalWidth || 0,
+                            naturalHeight: image?.naturalHeight || 0
+                        };
+                    }),
+                    popup: {
+                        tag: heroPopup?.tagName || '',
+                        role: heroPopup?.getAttribute('role') || '',
+                        open: Boolean(heroPopup?.open),
+                        ariaHidden: heroPopup?.getAttribute('aria-hidden') || '',
+                        hasTitle: Boolean(document.querySelector('#dashboard-hero-popup-title')),
+                        hasList: Boolean(document.querySelector('#dashboard-hero-popup-list')),
+                        hasClose: Boolean(document.querySelector('#dashboard-hero-popup-close'))
+                    },
+                    hasOpenRadarButton: [...(hero?.querySelectorAll('a, button') || [])]
+                        .some(control => control.textContent.trim() === 'Open radar')
+                },
                 cssResources,
                 linkedCss
             };
@@ -379,6 +439,32 @@ async function inspectStaticFallback({ browserPort, origin }) {
         invariant(!result.horizontalOverflow, 'The repository-root static view overflows horizontally at 390px.');
         invariant(!result.rawTailwindVisible, 'Raw @tailwind directives are visible in the rendered application.');
         invariant(!result.bootFailureVisible, 'The bootstrap runtime failure panel is visible.');
+        invariant(JSON.stringify(result.hero.views) === JSON.stringify(HERO_CARD_VIEWS), `The compiled dashboard hero card order changed (${JSON.stringify(result.hero)}).`);
+        invariant(
+            JSON.stringify(result.hero.tags) === JSON.stringify(['BUTTON', 'BUTTON', 'BUTTON', 'A'])
+                && JSON.stringify(result.hero.hrefs) === JSON.stringify(['', '', '', '#cart'])
+                && JSON.stringify(result.hero.hasPopups) === JSON.stringify(['dialog', 'dialog', 'dialog', ''])
+                && JSON.stringify(result.hero.controls) === JSON.stringify(['dashboard-hero-popup', 'dashboard-hero-popup', 'dashboard-hero-popup', ''])
+                && result.hero.accessibleNames.slice(0, 3).every(name => /preview/i.test(name) && !/cart/i.test(name))
+                && /open .*cart/i.test(result.hero.accessibleNames[3]),
+            `The compiled dashboard hero card interaction contracts changed (${JSON.stringify(result.hero)}).`
+        );
+        invariant(JSON.stringify(result.hero.sources) === JSON.stringify(HERO_IMAGE_FILES.map(file => `./assets/hero%20images/${file}`)), `The compiled dashboard hero uses incorrect image paths (${JSON.stringify(result.hero.sources)}).`);
+        invariant(
+            result.hero.popup.tag === 'DIALOG'
+                && result.hero.popup.role === 'dialog'
+                && !result.hero.popup.open
+                && result.hero.popup.ariaHidden === 'true'
+                && result.hero.popup.hasTitle
+                && result.hero.popup.hasList
+                && result.hero.popup.hasClose,
+            `The compiled dashboard hero popup contract is incomplete (${JSON.stringify(result.hero.popup)}).`
+        );
+        invariant(!result.hero.hasOpenRadarButton, 'The removed Open radar button is still present in the compiled dashboard hero.');
+        invariant(builtHeroAssets.every(asset => asset.status === 200 && asset.contentType === 'image/png' && asset.png && asset.pathname.includes('/assets/hero images/')), `A built dashboard hero image is missing or invalid (${JSON.stringify(builtHeroAssets)}).`);
+        if (DIST_ROOT_MODE) {
+            invariant(result.hero.images.every(image => image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 && image.pathname.includes('/assets/hero images/')), `A production dashboard hero image failed to render (${JSON.stringify(result.hero.images)}).`);
+        }
         invariant(result.cssResources.length > 0 || result.linkedCss.length > 0, 'No compiled CSS asset was loaded from dist/assets.');
         invariant(uncaught.length === 0, `Uncaught browser errors:\n${uncaught.join('\n')}`);
         invariant(failedCodeRequests.length === 0, `Failed local CSS/JavaScript requests:\n${[...new Set(failedCodeRequests)].join('\n')}`);
@@ -386,6 +472,7 @@ async function inspectStaticFallback({ browserPort, origin }) {
         return {
             ...result,
             serviceWorker: serviceWorkerState,
+            heroAssets: builtHeroAssets,
             failedCodeRequests: [...new Set(failedCodeRequests)],
             uncaught
         };
@@ -459,6 +546,7 @@ async function main() {
             bodyFont: result.bodyFont,
             button: result.button,
             cssAssets: [...new Set([...result.cssResources, ...result.linkedCss])],
+            heroAssets: result.heroAssets,
             serviceWorker: result.serviceWorker,
             horizontalOverflow: result.horizontalOverflow,
             uncaught: result.uncaught,

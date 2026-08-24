@@ -20,6 +20,8 @@ const VIEWPORTS = [
     { width: 390, height: 844, label: 'phone-390x844' },
     { width: 320, height: 568, label: 'compact-320x568' }
 ];
+const HERO_CARD_VIEWS = ['high', 'medium', 'not_found', 'all'];
+const HERO_IMAGE_FILES = ['highpriority.png', 'midpriority.png', 'cannotfind.png', 'gotocart.png'];
 
 function invariant(condition, message) {
     if (!condition) throw new Error(message);
@@ -150,10 +152,10 @@ function browserMocks() {
             ];
             const now = Date.now();
             const activeItems = [
-                { id: 4, name: 'Medicine', categoryId: 'pharmacy', completed: false, addedBy: 'Mobile Tester' },
-                { id: 1, name: 'Milk', categoryId: 'supermarket', completed: false, addedBy: 'Mobile Tester' },
-                { id: 2, name: 'Bread', categoryId: 'bakery', completed: false, addedBy: 'Mobile Tester' },
-                { id: 3, name: 'Apples', categoryId: 'greengrocer', completed: false, addedBy: 'Mobile Tester' }
+                { id: 4, name: 'Medicine', categoryId: 'pharmacy', priority: 'Low', completed: false, addedBy: 'Mobile Tester' },
+                { id: 1, name: 'Milk', categoryId: 'supermarket', priority: 'High', completed: false, addedBy: 'Mobile Tester' },
+                { id: 2, name: 'Bread', categoryId: 'bakery', priority: 'Medium', completed: false, addedBy: 'Mobile Tester' },
+                { id: 3, name: 'Apples', categoryId: 'greengrocer', priority: 'Medium', completed: false, addedBy: 'Mobile Tester' }
             ];
             const history = Array.from({ length: 24 }, (_, index) => ({
                 id: 100 + index,
@@ -394,6 +396,310 @@ async function inspectOverflow(session) {
     })()`);
 }
 
+async function inspectDashboardHero(session) {
+    return session.evaluate(`(() => {
+        const hero = document.querySelector('.dashboard-hero');
+        const rail = document.querySelector('#dashboard-hero-cards');
+        const cards = [...document.querySelectorAll('[data-hero-cart-view]')];
+        const toRect = element => {
+            const rect = element?.getBoundingClientRect();
+            return rect ? {
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+                left: rect.left,
+                width: rect.width,
+                height: rect.height
+            } : null;
+        };
+        const images = cards.map(card => {
+            const element = card.querySelector('img');
+            const source = element?.currentSrc || element?.src || '';
+            const pathname = source ? decodeURIComponent(new URL(source).pathname) : '';
+            return {
+                file: pathname.split('/').pop() || '',
+                pathname,
+                complete: Boolean(element?.complete),
+                naturalWidth: element?.naturalWidth || 0,
+                naturalHeight: element?.naturalHeight || 0,
+                objectFit: element ? getComputedStyle(element).objectFit : ''
+            };
+        });
+        const isTransparentColor = value => {
+            const compact = String(value || '').replaceAll(' ', '');
+            return compact === 'transparent'
+                || compact.endsWith(',0)')
+                || compact.endsWith('/0)')
+                || compact.endsWith('/0%)');
+        };
+        const isContained = (inner, outer) => Boolean(inner && outer
+            && inner.top >= outer.top - 1
+            && inner.right <= outer.right + 1
+            && inner.bottom <= outer.bottom + 1
+            && inner.left >= outer.left - 1);
+        const overlays = cards.map(card => {
+            const meta = card.querySelector('.dashboard-hero-card-meta');
+            const label = meta?.querySelector('.dashboard-hero-card-label');
+            const count = meta?.querySelector('.dashboard-hero-card-count');
+            const arrow = card.querySelector('.dashboard-hero-card-arrow');
+            const cardRect = card.getBoundingClientRect();
+            const metaRect = meta?.getBoundingClientRect();
+            const labelRect = label?.getBoundingClientRect();
+            const countRect = count?.getBoundingClientRect();
+            const style = meta ? getComputedStyle(meta) : null;
+            const labelStyle = label ? getComputedStyle(label) : null;
+            const countStyle = count ? getComputedStyle(count) : null;
+            const borderWidths = style ? [
+                style.borderTopWidth,
+                style.borderRightWidth,
+                style.borderBottomWidth,
+                style.borderLeftWidth
+            ] : [];
+            const borderColors = style ? [
+                style.borderTopColor,
+                style.borderRightColor,
+                style.borderBottomColor,
+                style.borderLeftColor
+            ] : [];
+            const borderFree = borderWidths.every(width => (parseFloat(width) || 0) <= 0.1)
+                || borderColors.every(isTransparentColor);
+            const visibleAndContained = (element, rect, elementStyle) => Boolean(
+                element
+                && rect?.width > 0
+                && rect?.height > 0
+                && elementStyle?.display !== 'none'
+                && elementStyle?.visibility === 'visible'
+                && (parseFloat(elementStyle?.opacity) || 0) > 0
+                && isContained(rect, metaRect)
+                && isContained(rect, cardRect)
+            );
+            const backdropFilter = style?.backdropFilter || 'none';
+            const webkitBackdropFilter = style?.webkitBackdropFilter || 'none';
+            const countBorderWidths = countStyle ? [
+                countStyle.borderTopWidth,
+                countStyle.borderRightWidth,
+                countStyle.borderBottomWidth,
+                countStyle.borderLeftWidth
+            ] : [];
+            const countBorderRadii = countStyle ? [
+                countStyle.borderTopLeftRadius,
+                countStyle.borderTopRightRadius,
+                countStyle.borderBottomRightRadius,
+                countStyle.borderBottomLeftRadius
+            ] : [];
+            const countPadding = countStyle ? [
+                countStyle.paddingTop,
+                countStyle.paddingRight,
+                countStyle.paddingBottom,
+                countStyle.paddingLeft
+            ] : [];
+            const parseRgb = value => String(value || '')
+                .replace('rgba(', '')
+                .replace('rgb(', '')
+                .replace(')', '')
+                .split(',')
+                .slice(0, 3)
+                .map(channel => Number(channel.trim()));
+            return {
+                view: card.dataset.heroCartView,
+                arrowExists: Boolean(arrow),
+                metaRect: toRect(meta),
+                metaContainedInCard: isContained(metaRect, cardRect),
+                paint: {
+                    color: style?.color || '',
+                    colorRgb: parseRgb(style?.color),
+                    backgroundColor: style?.backgroundColor || '',
+                    backgroundImage: style?.backgroundImage || '',
+                    borderWidths,
+                    borderColors,
+                    backdropFilter,
+                    webkitBackdropFilter,
+                    filter: style?.filter || '',
+                    boxShadow: style?.boxShadow || '',
+                    top: style?.top || '',
+                    bottom: style?.bottom || ''
+                },
+                frameFree: Boolean(style
+                    && isTransparentColor(style.backgroundColor)
+                    && style.backgroundImage === 'none'
+                    && borderFree
+                    && backdropFilter === 'none'
+                    && webkitBackdropFilter === 'none'
+                    && style.filter === 'none'
+                    && style.boxShadow === 'none'),
+                label: {
+                    text: label?.textContent.trim() || '',
+                    rect: toRect(label),
+                    color: labelStyle?.color || '',
+                    colorRgb: parseRgb(labelStyle?.color),
+                    visibleAndContained: visibleAndContained(label, labelRect, labelStyle)
+                },
+                count: {
+                    text: count?.textContent.trim() || '',
+                    rect: toRect(count),
+                    color: countStyle?.color || '',
+                    colorRgb: parseRgb(countStyle?.color),
+                    paint: {
+                        backgroundColor: countStyle?.backgroundColor || '',
+                        backgroundImage: countStyle?.backgroundImage || '',
+                        borderWidths: countBorderWidths,
+                        borderRadii: countBorderRadii,
+                        padding: countPadding,
+                        boxShadow: countStyle?.boxShadow || ''
+                    },
+                    bareTextOnly: Boolean(countStyle
+                        && isTransparentColor(countStyle.backgroundColor)
+                        && countStyle.backgroundImage === 'none'
+                        && countBorderWidths.every(width => (parseFloat(width) || 0) <= 0.1)
+                        && countBorderRadii.every(radius => (parseFloat(radius) || 0) <= 0.1)
+                        && countPadding.every(value => (parseFloat(value) || 0) <= 0.1)
+                        && countStyle.boxShadow === 'none'),
+                    visibleAndContained: visibleAndContained(count, countRect, countStyle)
+                }
+            };
+        });
+        const railStyle = rail ? getComputedStyle(rail) : null;
+        const bottomNav = document.querySelector('.mobile-bottom-nav');
+        const bottomNavStyle = bottomNav ? getComputedStyle(bottomNav) : null;
+        const root = document.documentElement;
+        const body = document.body;
+        const router = document.querySelector('#app-router-view');
+        return {
+            viewportWidth: window.innerWidth,
+            scrollY: window.scrollY,
+            hero: toRect(hero),
+            bottomNav: bottomNav ? {
+                ...toRect(bottomNav),
+                position: bottomNavStyle.position,
+                display: bottomNavStyle.display,
+                visibility: bottomNavStyle.visibility
+            } : null,
+            rail: rail ? {
+                ...toRect(rail),
+                clientWidth: rail.clientWidth,
+                scrollWidth: rail.scrollWidth,
+                scrollLeft: rail.scrollLeft,
+                overflowX: railStyle.overflowX,
+                scrollSnapType: railStyle.scrollSnapType,
+                gridAutoFlow: railStyle.gridAutoFlow
+            } : null,
+            views: cards.map(card => card.dataset.heroCartView),
+            labels: cards.map(card => card.dataset.heroLabel),
+            accessibleNames: cards.map(card => card.getAttribute('aria-label') || ''),
+            cards: cards.map(card => ({
+                ...toRect(card),
+                scrollSnapAlign: getComputedStyle(card).scrollSnapAlign
+            })),
+            images,
+            overlays,
+            hasOpenRadarButton: [...(hero?.querySelectorAll('a, button') || [])]
+                .some(control => control.textContent.trim() === 'Open radar'),
+            horizontalOverflow: root.scrollWidth > window.innerWidth + 1
+                || (body?.scrollWidth || 0) > window.innerWidth + 1
+                || (router?.scrollWidth || 0) > (router?.clientWidth || window.innerWidth) + 1
+        };
+    })()`);
+}
+
+async function openDashboardHeroCartView(session, { view, status, priority, ids }, description) {
+    const selector = `[data-hero-cart-view="${view}"]`;
+    await session.evaluate(`window.location.hash = '#dashboard'`);
+    await waitFor(session, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, `${description} dashboard card`);
+    const cardContract = await session.evaluate(`(() => {
+        const card = document.querySelector(${JSON.stringify(selector)});
+        const contract = {
+            tag: card?.tagName || '',
+            href: card?.getAttribute('href') || '',
+            hasPopup: card?.getAttribute('aria-haspopup') || ''
+        };
+        card?.click();
+        return contract;
+    })()`);
+
+    const expectedIds = JSON.stringify(ids);
+    const result = await waitFor(session, `(() => {
+        const renderedIds = [...document.querySelectorAll('[data-cart-item-id]')]
+            .map(row => Number(row.dataset.cartItemId));
+        const status = document.querySelector('#cart-status-filter')?.value;
+        const priority = document.querySelector('#cart-priority-filter')?.value;
+        if (location.hash !== '#cart'
+            || status !== ${JSON.stringify(status)}
+            || priority !== ${JSON.stringify(priority)}
+            || JSON.stringify(renderedIds) !== ${JSON.stringify(expectedIds)}) return null;
+        return {
+            ids: renderedIds,
+            status,
+            priority,
+            heading: document.querySelector('#cart-list-heading')?.textContent.trim() || '',
+            subtitle: document.querySelector('#cart-list-subtitle')?.textContent.trim() || '',
+            pendingIntent: sessionStorage.getItem('geoGo_cartViewIntent')
+        };
+    })()`, description);
+    return { ...result, cardContract };
+}
+
+async function openDashboardHeroPopup(session, { view, ids }, description) {
+    const selector = `[data-hero-cart-view="${view}"]`;
+    const expectedIds = JSON.stringify(ids);
+    await session.evaluate(`window.location.hash = '#dashboard'`);
+    await waitFor(session, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, `${description} dashboard card`);
+    await session.evaluate(`(() => {
+        const card = document.querySelector(${JSON.stringify(selector)});
+        card?.focus();
+        card?.click();
+    })()`);
+    // Measure the settled sheet instead of its 2rem slide-in starting transform.
+    await delay(260);
+
+    return waitFor(session, `(() => {
+        const popup = document.querySelector('#dashboard-hero-popup');
+        const content = popup?.querySelector('.dashboard-hero-popup-panel') || popup;
+        const close = document.querySelector('#dashboard-hero-popup-close');
+        const list = document.querySelector('#dashboard-hero-popup-list');
+        const rows = [...document.querySelectorAll('[data-dashboard-popup-item-id]')];
+        const renderedIds = rows.map(row => Number(row.dataset.dashboardPopupItemId));
+        if (location.hash !== '#dashboard'
+            || !popup?.open
+            || popup.getAttribute('aria-hidden') !== 'false'
+            || JSON.stringify(renderedIds) !== ${JSON.stringify(expectedIds)}) return null;
+        const popupRect = popup.getBoundingClientRect();
+        const contentRect = content?.getBoundingClientRect();
+        const closeRect = close?.getBoundingClientRect();
+        const listRect = list?.getBoundingClientRect();
+        const firstRowRect = rows[0]?.getBoundingClientRect();
+        return {
+            ids: renderedIds,
+            itemText: rows.map(row => row.textContent.replace(/\\s+/g, ' ').trim()),
+            title: document.querySelector('#dashboard-hero-popup-title')?.textContent.trim() || '',
+            role: popup.getAttribute('role'),
+            ariaModal: popup.getAttribute('aria-modal'),
+            ariaHidden: popup.getAttribute('aria-hidden'),
+            popupRect: { top: popupRect.top, right: popupRect.right, bottom: popupRect.bottom, left: popupRect.left, width: popupRect.width, height: popupRect.height },
+            contentRect: contentRect ? { top: contentRect.top, right: contentRect.right, bottom: contentRect.bottom, left: contentRect.left, width: contentRect.width, height: contentRect.height } : null,
+            closeRect: closeRect ? { width: closeRect.width, height: closeRect.height } : null,
+            listScrollTop: list?.scrollTop || 0,
+            listRect: listRect ? { top: listRect.top, bottom: listRect.bottom, height: listRect.height } : null,
+            firstRowRect: firstRowRect ? { top: firstRowRect.top, bottom: firstRowRect.bottom, height: firstRowRect.height } : null,
+            closeFocused: document.activeElement === close,
+            cardTag: document.querySelector(${JSON.stringify(selector)})?.tagName || '',
+            cardHasPopup: document.querySelector(${JSON.stringify(selector)})?.getAttribute('aria-haspopup') || '',
+            pendingIntent: sessionStorage.getItem('geoGo_cartViewIntent'),
+            viewport: { width: window.innerWidth, height: window.innerHeight }
+        };
+    })()`, description);
+}
+
+async function closeDashboardHeroPopup(session, view, description) {
+    await session.evaluate(`document.querySelector('#dashboard-hero-popup-close')?.click()`);
+    return waitFor(session, `(() => {
+        const popup = document.querySelector('#dashboard-hero-popup');
+        const card = document.querySelector(${JSON.stringify(`[data-hero-cart-view="${view}"]`)});
+        return !popup?.open && popup?.getAttribute('aria-hidden') === 'true'
+            ? { hash: location.hash, focusReturned: document.activeElement === card }
+            : null;
+    })()`, description);
+}
+
 async function runViewport({ browserPort, appUrl, viewport }) {
     const target = await fetch(`http://127.0.0.1:${browserPort}/json/new?about:blank`, { method: 'PUT' }).then(response => response.json());
     const session = await new CdpSession(target.webSocketDebuggerUrl).connect();
@@ -489,6 +795,232 @@ async function runViewport({ browserPort, appUrl, viewport }) {
 
         const mapOverflowBefore = await inspectOverflow(session);
         invariant(!mapOverflowBefore.horizontalOverflow, `${viewport.label}: Map shell overflows horizontally before tracking (${JSON.stringify(mapOverflowBefore)}).`);
+
+        await session.evaluate(`location.hash = '#dashboard'`);
+        const nearbyShopsAction = await waitFor(session, `(() => {
+            const row = document.querySelector('.dashboard-hero-primary-row');
+            const action = document.querySelector('#dashboard-primary-action');
+            const icon = document.querySelector('#dashboard-primary-icon');
+            const label = document.querySelector('#dashboard-primary-label');
+            if (label?.textContent?.trim() !== 'Find nearby shops') return null;
+            const rowRect = row?.getBoundingClientRect();
+            const actionRect = action?.getBoundingClientRect();
+            const iconRect = icon?.getBoundingClientRect();
+            const labelRect = label?.getBoundingClientRect();
+            if (!rowRect || !actionRect || !iconRect || !labelRect) return null;
+            const rowStyle = getComputedStyle(row);
+            const style = getComputedStyle(action);
+            const contentLeft = Math.min(iconRect.left, labelRect.left);
+            const contentRight = Math.max(iconRect.right, labelRect.right);
+            const actionCenterX = (actionRect.left + actionRect.right) / 2;
+            const actionCenterY = (actionRect.top + actionRect.bottom) / 2;
+            return {
+                label: label.textContent.trim(),
+                href: action.getAttribute('href'),
+                row: {
+                    left: rowRect.left,
+                    right: rowRect.right,
+                    width: rowRect.width,
+                    justifyContent: rowStyle.justifyContent
+                },
+                action: {
+                    left: actionRect.left,
+                    right: actionRect.right,
+                    top: actionRect.top,
+                    bottom: actionRect.bottom,
+                    width: actionRect.width,
+                    height: actionRect.height
+                },
+                display: style.display,
+                justifyContent: style.justifyContent,
+                alignItems: style.alignItems,
+                paddingLeft: parseFloat(style.paddingLeft) || 0,
+                paddingRight: parseFloat(style.paddingRight) || 0,
+                maxWidth: parseFloat(style.maxWidth) || 0,
+                rowCenterDeltaX: Math.abs(((actionRect.left + actionRect.right) / 2) - ((rowRect.left + rowRect.right) / 2)),
+                content: {
+                    leftInset: contentLeft - actionRect.left,
+                    rightInset: actionRect.right - contentRight,
+                    centerDeltaX: Math.abs(((contentLeft + contentRight) / 2) - actionCenterX),
+                    iconCenterDeltaY: Math.abs(((iconRect.top + iconRect.bottom) / 2) - actionCenterY),
+                    labelCenterDeltaY: Math.abs(((labelRect.top + labelRect.bottom) / 2) - actionCenterY)
+                }
+            };
+        })()`, 'centered Find nearby shops action');
+        invariant(
+            nearbyShopsAction.label === 'Find nearby shops' && nearbyShopsAction.href === '#map',
+            `${viewport.label}: Home primary action did not expose the Find nearby shops route (${JSON.stringify(nearbyShopsAction)}).`
+        );
+        invariant(
+            /flex/.test(nearbyShopsAction.display)
+                && nearbyShopsAction.justifyContent === 'center'
+                && nearbyShopsAction.alignItems === 'center'
+                && nearbyShopsAction.action.height >= 44
+                && nearbyShopsAction.action.left >= -1
+                && nearbyShopsAction.action.right <= viewport.width + 1
+                && nearbyShopsAction.row.justifyContent === 'center'
+                && nearbyShopsAction.maxWidth === 320
+                && Math.abs(nearbyShopsAction.action.width - Math.min(nearbyShopsAction.row.width, 320)) <= 1.5
+                && nearbyShopsAction.rowCenterDeltaX <= 1.5,
+            `${viewport.label}: Find nearby shops is not a centered, touch-friendly phone action (${JSON.stringify(nearbyShopsAction)}).`
+        );
+        invariant(
+            nearbyShopsAction.paddingLeft >= 12
+                && nearbyShopsAction.paddingRight >= 12
+                && nearbyShopsAction.content.leftInset >= 11
+                && nearbyShopsAction.content.rightInset >= 11
+                && nearbyShopsAction.content.centerDeltaX <= 1.5
+                && nearbyShopsAction.content.iconCenterDeltaY <= 2
+                && nearbyShopsAction.content.labelCenterDeltaY <= 2,
+            `${viewport.label}: Find nearby shops icon and label are not centered with safe insets (${JSON.stringify(nearbyShopsAction)}).`
+        );
+
+        const sharingActions = await waitFor(session, `(() => {
+            const group = document.querySelector('.dashboard-sharing-actions');
+            const panel = group?.closest('.ui-panel');
+            const actions = [...(group?.children || [])];
+            if (!group || !panel || actions.length !== 2) return null;
+            const groupRect = group.getBoundingClientRect();
+            const panelRect = panel.getBoundingClientRect();
+            const groupStyle = getComputedStyle(group);
+            return {
+                display: groupStyle.display,
+                rowGap: parseFloat(groupStyle.rowGap) || 0,
+                panelInsets: {
+                    left: groupRect.left - panelRect.left,
+                    right: panelRect.right - groupRect.right
+                },
+                actions: actions.map(action => {
+                    const rect = action.getBoundingClientRect();
+                    const style = getComputedStyle(action);
+                    return {
+                        left: rect.left,
+                        right: rect.right,
+                        top: rect.top,
+                        bottom: rect.bottom,
+                        width: rect.width,
+                        height: rect.height,
+                        paddingLeft: parseFloat(style.paddingLeft) || 0,
+                        paddingRight: parseFloat(style.paddingRight) || 0,
+                        clientWidth: action.clientWidth,
+                        scrollWidth: action.scrollWidth
+                    };
+                })
+            };
+        })()`, 'inset Family sharing actions');
+        const [setupSharing, sharingSettings] = sharingActions.actions;
+        invariant(
+            sharingActions.display === 'grid'
+                && sharingActions.panelInsets.left >= 24
+                && sharingActions.panelInsets.right >= 24
+                && Math.abs(sharingActions.panelInsets.left - sharingActions.panelInsets.right) <= 1.5
+                && setupSharing.height >= 44
+                && sharingSettings.height >= 44
+                && Math.abs(setupSharing.width - sharingSettings.width) <= 1.5
+                && Math.abs(setupSharing.left - sharingSettings.left) <= 1.5
+                && Math.abs(setupSharing.right - sharingSettings.right) <= 1.5
+                && sharingSettings.top - setupSharing.bottom >= 11
+                && sharingActions.rowGap >= 11
+                && [setupSharing, sharingSettings].every(action => (
+                    action.paddingLeft >= 15
+                    && action.paddingRight >= 15
+                    && action.scrollWidth <= action.clientWidth + 1
+                )),
+            `${viewport.label}: Family sharing buttons touch the panel edges, overlap, or clip (${JSON.stringify(sharingActions)}).`
+        );
+
+        const heroStatuses = await waitFor(session, `(() => {
+            const group = document.querySelector('.dashboard-hero-statuses');
+            const elements = [...(group?.querySelectorAll('.status-pill') || [])];
+            if (!group || elements.length !== 3) return null;
+            const groupRect = group.getBoundingClientRect();
+            const style = getComputedStyle(group);
+            const pills = elements.map(element => {
+                const rect = element.getBoundingClientRect();
+                return {
+                    text: element.textContent.replace(/\\s+/g, ' ').trim(),
+                    top: rect.top,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                    left: rect.left,
+                    width: rect.width,
+                    height: rect.height,
+                    clipped: element.scrollWidth > element.clientWidth + 1
+                        || element.scrollHeight > element.clientHeight + 1
+                };
+            });
+            const lines = [];
+            pills.forEach(pill => {
+                let line = lines.find(candidate => Math.abs(candidate.top - pill.top) <= 1);
+                if (!line) {
+                    line = { top: pill.top, bottom: pill.bottom, left: pill.left, right: pill.right, count: 0 };
+                    lines.push(line);
+                }
+                line.top = Math.min(line.top, pill.top);
+                line.bottom = Math.max(line.bottom, pill.bottom);
+                line.left = Math.min(line.left, pill.left);
+                line.right = Math.max(line.right, pill.right);
+                line.count += 1;
+            });
+            lines.sort((first, second) => first.top - second.top);
+            const groupCenter = (groupRect.left + groupRect.right) / 2;
+            lines.forEach(line => {
+                line.centerDeltaX = Math.abs(((line.left + line.right) / 2) - groupCenter);
+            });
+            return {
+                display: style.display,
+                flexWrap: style.flexWrap,
+                justifyContent: style.justifyContent,
+                group: {
+                    top: groupRect.top,
+                    right: groupRect.right,
+                    bottom: groupRect.bottom,
+                    left: groupRect.left,
+                    width: groupRect.width,
+                    clientWidth: group.clientWidth,
+                    scrollWidth: group.scrollWidth
+                },
+                pills,
+                lines,
+                pageOverflows: document.documentElement.scrollWidth > window.innerWidth + 1
+                    || document.body.scrollWidth > window.innerWidth + 1
+            };
+        })()`, 'centered dashboard hero status pills');
+        invariant(
+            heroStatuses.display === 'flex'
+                && heroStatuses.flexWrap === 'wrap'
+                && heroStatuses.justifyContent === 'center'
+                && JSON.stringify(heroStatuses.pills.map(pill => pill.text)) === JSON.stringify([
+                    '500 m matching',
+                    'Voice reminders',
+                    'One-tap route'
+                ]),
+            `${viewport.label}: Home hero statuses lost their centered wrapping contract (${JSON.stringify(heroStatuses)}).`
+        );
+        invariant(
+            heroStatuses.lines.length >= 2
+                && heroStatuses.lines.every(line => line.centerDeltaX <= 1.5)
+                && heroStatuses.lines.every((line, index, lines) => index === 0 || line.top >= lines[index - 1].bottom - 1),
+            `${viewport.label}: Home hero status rows are not centered or overlap after wrapping (${JSON.stringify(heroStatuses.lines)}).`
+        );
+        invariant(
+            heroStatuses.group.left >= -1
+                && heroStatuses.group.right <= viewport.width + 1
+                && heroStatuses.group.scrollWidth <= heroStatuses.group.clientWidth + 1
+                && heroStatuses.pills.every(pill => (
+                    pill.left >= heroStatuses.group.left - 1
+                    && pill.right <= heroStatuses.group.right + 1
+                    && pill.left >= -1
+                    && pill.right <= viewport.width + 1
+                    && pill.width > 0
+                    && pill.height >= 30
+                    && !pill.clipped
+                ))
+                && !heroStatuses.pageOverflows,
+            `${viewport.label}: Home hero status pills escape their group or create horizontal overflow (${JSON.stringify(heroStatuses)}).`
+        );
+        await session.evaluate(`location.hash = '#map'`);
+        await waitFor(session, `Boolean(document.querySelector('#start-btn') && window.mapInstance)`, 'Map view after Home action check');
 
         await session.evaluate(`window.__radarStartedAt = performance.now(); document.querySelector('#start-btn').click()`);
         await waitFor(
@@ -667,6 +1199,150 @@ async function runViewport({ browserPort, appUrl, viewport }) {
             hybridDashboardShopper.members.some(member => /Alex Remote[\s\S]*Since /i.test(member)),
             `${viewport.label}: Home Shopping now masked the hybrid remote shopper (${JSON.stringify(hybridDashboardShopper)}).`
         );
+
+        await waitFor(session, `(() => {
+            const cards = [...document.querySelectorAll('[data-hero-cart-view]')];
+            return cards.length === 4 && cards.every(card => {
+                const image = card.querySelector('img');
+                return image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+            });
+        })()`, 'loaded dashboard hero cards');
+        const phoneHero = await inspectDashboardHero(session);
+        invariant(JSON.stringify(phoneHero.views) === JSON.stringify(HERO_CARD_VIEWS), `${viewport.label}: Home hero card order or view contracts changed (${JSON.stringify(phoneHero)}).`);
+        invariant(
+            phoneHero.accessibleNames.slice(0, 3).every(name => /preview/i.test(name) && !/cart/i.test(name))
+                && /open .*cart/i.test(phoneHero.accessibleNames[3]),
+            `${viewport.label}: Home hero card accessible actions do not distinguish previews from cart navigation (${JSON.stringify(phoneHero.accessibleNames)}).`
+        );
+        invariant(JSON.stringify(phoneHero.images.map(image => image.file)) === JSON.stringify(HERO_IMAGE_FILES), `${viewport.label}: Home hero image order changed (${JSON.stringify(phoneHero.images)}).`);
+        invariant(phoneHero.images.every(image => image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 && image.objectFit === 'cover' && image.pathname.includes('/assets/hero images/')), `${viewport.label}: a Home hero image failed to load or crop correctly (${JSON.stringify(phoneHero.images)}).`);
+        invariant(
+            phoneHero.overlays.length === 4 && phoneHero.overlays.every(overlay => overlay.frameFree),
+            `${viewport.label}: a Home hero card metadata overlay still paints a visible container frame (${JSON.stringify(phoneHero.overlays)}).`
+        );
+        invariant(
+            phoneHero.overlays.every((overlay, index) => (
+                overlay.view === HERO_CARD_VIEWS[index]
+                && overlay.label.text === phoneHero.labels[index]
+                && /^\d+ items?$/.test(overlay.count.text)
+                && overlay.label.visibleAndContained
+                && overlay.count.visibleAndContained
+            )),
+            `${viewport.label}: Home hero card label or count is hidden or escapes its transparent overlay (${JSON.stringify(phoneHero.overlays)}).`
+        );
+        invariant(
+            phoneHero.overlays.every(overlay => overlay.count.bareTextOnly && !overlay.arrowExists),
+            `${viewport.label}: Home hero count regained a chip container or a card arrow is still rendered (${JSON.stringify(phoneHero.overlays)}).`
+        );
+        if (viewport.width === 320) {
+            const notFoundOverlay = phoneHero.overlays.find(overlay => overlay.view === 'not_found');
+            const isDarkNonWhite = channels => channels.length === 3
+                && channels.every(Number.isFinite)
+                && ((channels[0] * 299 + channels[1] * 587 + channels[2] * 114) / 1000) < 160
+                && channels.some(channel => channel < 235);
+            invariant(
+                phoneHero.scrollY <= 1
+                    && phoneHero.bottomNav?.position === 'fixed'
+                    && phoneHero.bottomNav?.display !== 'none'
+                    && phoneHero.bottomNav?.visibility === 'visible'
+                    && phoneHero.overlays.every((overlay, index) => (
+                        overlay.metaContainedInCard
+                        && overlay.metaRect?.bottom <= phoneHero.bottomNav.top - 1
+                        && overlay.count.rect?.bottom <= phoneHero.bottomNav.top - 1
+                        && parseFloat(overlay.paint.top) > 0
+                        && parseFloat(overlay.paint.top) <= 16.5
+                        && Math.abs((overlay.metaRect.top - phoneHero.cards[index].top) - parseFloat(overlay.paint.top)) <= 1
+                    )),
+                `${viewport.label}: top-positioned Home hero metadata is clipped by the fixed bottom navigation at initial scroll (${JSON.stringify({ scrollY: phoneHero.scrollY, bottomNav: phoneHero.bottomNav, overlays: phoneHero.overlays })}).`
+            );
+            invariant(
+                notFoundOverlay
+                    && isDarkNonWhite(notFoundOverlay.paint.colorRgb)
+                    && isDarkNonWhite(notFoundOverlay.count.colorRgb),
+                `${viewport.label}: Cannot find hero metadata and count are not using a dark, non-white contrast color (${JSON.stringify(notFoundOverlay)}).`
+            );
+        }
+        invariant(!phoneHero.hasOpenRadarButton, `${viewport.label}: the removed Open radar hero button is still rendered.`);
+        invariant(phoneHero.rail?.gridAutoFlow === 'column' && /auto|scroll/.test(phoneHero.rail.overflowX) && /x/.test(phoneHero.rail.scrollSnapType), `${viewport.label}: Home hero cards are not a horizontal snap carousel (${JSON.stringify(phoneHero.rail)}).`);
+        invariant(phoneHero.rail.scrollWidth > phoneHero.rail.clientWidth + 24, `${viewport.label}: Home hero carousel does not expose additional cards to slide to (${JSON.stringify(phoneHero.rail)}).`);
+        invariant(phoneHero.cards.length === 4 && phoneHero.cards.every((card, index, cards) => (
+            card.width >= 200
+            && card.width <= viewport.width - 32
+            && card.height >= 44
+            && card.scrollSnapAlign === 'start'
+            && Math.abs(card.top - cards[0].top) < 1
+        )), `${viewport.label}: Home hero cards are clipped, undersized, or not aligned (${JSON.stringify(phoneHero.cards)}).`);
+        invariant(!phoneHero.horizontalOverflow, `${viewport.label}: Home hero carousel overflows the phone page (${JSON.stringify(phoneHero)}).`);
+
+        await session.evaluate(`(() => {
+            const rail = document.querySelector('#dashboard-hero-cards');
+            if (rail) rail.scrollLeft = rail.scrollWidth;
+        })()`);
+        await delay(80);
+        const heroScrollLeft = await session.evaluate(`document.querySelector('#dashboard-hero-cards')?.scrollLeft || 0`);
+        invariant(heroScrollLeft > 0, `${viewport.label}: Home hero carousel did not slide horizontally.`);
+        await session.evaluate(`(() => {
+            const rail = document.querySelector('#dashboard-hero-cards');
+            if (rail) rail.scrollLeft = 0;
+        })()`);
+
+        await session.send('Emulation.setDeviceMetricsOverride', {
+            width: 1280,
+            height: 800,
+            deviceScaleFactor: 1,
+            mobile: false,
+            screenWidth: 1280,
+            screenHeight: 800
+        });
+        await delay(120);
+        const desktopHero = await inspectDashboardHero(session);
+        invariant(desktopHero.viewportWidth === 1280 && JSON.stringify(desktopHero.views) === JSON.stringify(HERO_CARD_VIEWS), `${viewport.label}: Home hero did not retain all four cards on desktop (${JSON.stringify(desktopHero)}).`);
+        invariant(JSON.stringify(desktopHero.images.map(image => image.file)) === JSON.stringify(HERO_IMAGE_FILES) && desktopHero.images.every(image => image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 && image.objectFit === 'cover'), `${viewport.label}: Home hero images failed after the desktop reflow (${JSON.stringify(desktopHero.images)}).`);
+        invariant(
+            desktopHero.overlays.length === 4 && desktopHero.overlays.every(overlay => overlay.frameFree),
+            `${viewport.label}: a desktop Home hero metadata overlay regained a background, border, filter, blur, or shadow (${JSON.stringify(desktopHero.overlays)}).`
+        );
+        invariant(
+            desktopHero.overlays.every((overlay, index) => (
+                overlay.view === HERO_CARD_VIEWS[index]
+                && overlay.label.text === desktopHero.labels[index]
+                && /^\d+ items?$/.test(overlay.count.text)
+                && overlay.label.visibleAndContained
+                && overlay.count.visibleAndContained
+            )),
+            `${viewport.label}: desktop Home hero label or count is hidden or outside its card metadata bounds (${JSON.stringify(desktopHero.overlays)}).`
+        );
+        invariant(
+            desktopHero.overlays.every(overlay => overlay.count.bareTextOnly && !overlay.arrowExists),
+            `${viewport.label}: desktop Home hero count regained a chip container or a card arrow is still rendered (${JSON.stringify(desktopHero.overlays)}).`
+        );
+        invariant(!desktopHero.hasOpenRadarButton, `${viewport.label}: the removed Open radar hero button returned on desktop.`);
+        invariant(desktopHero.hero && desktopHero.rail && desktopHero.rail.left >= desktopHero.hero.left && desktopHero.rail.right <= desktopHero.hero.right + 1, `${viewport.label}: Home hero rail escapes the desktop hero panel (${JSON.stringify(desktopHero)}).`);
+        invariant(desktopHero.cards.length === 4 && desktopHero.cards.every((card, index, cards) => card.width >= 145 && card.height >= 44 && Math.abs(card.top - cards[0].top) < 1), `${viewport.label}: Home hero desktop cards are cramped or misaligned (${JSON.stringify(desktopHero.cards)}).`);
+        invariant(!desktopHero.horizontalOverflow, `${viewport.label}: Home hero carousel overflows the desktop page (${JSON.stringify(desktopHero)}).`);
+
+        const desktopHighPopup = await openDashboardHeroPopup(session, { view: 'high', ids: [1] }, 'desktop High priority hero popup');
+        invariant(
+            desktopHighPopup.viewport.width === 1280
+                && desktopHighPopup.itemText.length === 1
+                && /Milk/i.test(desktopHighPopup.itemText[0])
+                && desktopHighPopup.contentRect?.left >= -1
+                && desktopHighPopup.contentRect?.right <= desktopHighPopup.viewport.width + 1
+                && desktopHighPopup.contentRect?.top >= -1
+                && desktopHighPopup.contentRect?.bottom <= desktopHighPopup.viewport.height + 1,
+            `${viewport.label}: High priority popup is clipped or incorrect on desktop (${JSON.stringify(desktopHighPopup)}).`
+        );
+        const closedDesktopHighPopup = await closeDashboardHeroPopup(session, 'high', 'closed desktop High priority hero popup');
+        invariant(closedDesktopHighPopup.hash === '#dashboard' && closedDesktopHighPopup.focusReturned, `${viewport.label}: desktop hero popup did not close back to its card (${JSON.stringify(closedDesktopHighPopup)}).`);
+        await session.send('Emulation.setDeviceMetricsOverride', {
+            width: viewport.width,
+            height: viewport.height,
+            deviceScaleFactor: 2,
+            mobile: true,
+            screenWidth: viewport.width,
+            screenHeight: viewport.height
+        });
+        await delay(100);
         await session.evaluate(`window.location.hash = '#map'`);
         await waitFor(session, `Boolean(document.querySelector('#shopping-presence-action'))`, 'Map after hybrid Home presence');
 
@@ -793,6 +1469,79 @@ async function runViewport({ browserPort, appUrl, viewport }) {
         await session.evaluate(`document.querySelector('#app-router-view button[onclick*="showInviteModal"]')?.click()`);
         const inviteFocused = await waitFor(session, `!document.querySelector('#invite-modal')?.classList.contains('hidden') && document.activeElement?.id === 'invite-email-input'`, 'focused invite modal');
         invariant(inviteFocused, `${viewport.label}: invite modal did not open with keyboard focus.`);
+        const inviteActions = await session.evaluate(`(() => {
+            const modal = document.querySelector('#invite-modal');
+            const content = document.querySelector('#invite-modal-content');
+            const actions = modal?.querySelector('.invite-modal-actions');
+            const cancel = modal?.querySelector('#invite-modal-cancel');
+            const send = modal?.querySelector('#invite-modal-send');
+            const contentRect = content?.getBoundingClientRect();
+            const actionsRect = actions?.getBoundingClientRect();
+            const measure = button => {
+                if (!button) return null;
+                const rect = button.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(button);
+                const textRect = range.getBoundingClientRect();
+                const style = getComputedStyle(button);
+                return {
+                    text: button.textContent.trim(),
+                    left: rect.left,
+                    right: rect.right,
+                    top: rect.top,
+                    bottom: rect.bottom,
+                    width: rect.width,
+                    height: rect.height,
+                    paddingLeft: parseFloat(style.paddingLeft) || 0,
+                    paddingRight: parseFloat(style.paddingRight) || 0,
+                    textLeftInset: textRect.left - rect.left,
+                    textRightInset: rect.right - textRect.right,
+                    textCenterDeltaX: Math.abs(((textRect.left + textRect.right) / 2) - ((rect.left + rect.right) / 2)),
+                    textCenterDeltaY: Math.abs(((textRect.top + textRect.bottom) / 2) - ((rect.top + rect.bottom) / 2)),
+                    clipped: button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1
+                };
+            };
+            return {
+                content: contentRect ? {
+                    left: contentRect.left,
+                    right: contentRect.right,
+                    width: contentRect.width
+                } : null,
+                actions: actionsRect ? {
+                    left: actionsRect.left,
+                    right: actionsRect.right,
+                    width: actionsRect.width,
+                    display: getComputedStyle(actions).display
+                } : null,
+                buttons: [measure(cancel), measure(send)]
+            };
+        })()`);
+        invariant(
+            inviteActions.buttons.every(Boolean)
+                && inviteActions.buttons[0].text === 'Cancel'
+                && inviteActions.buttons[1].text === 'Send invite'
+                && inviteActions.actions?.display === 'grid',
+            `${viewport.label}: invite modal actions are missing or mislabeled (${JSON.stringify(inviteActions)}).`
+        );
+        invariant(
+            inviteActions.content.left >= -1
+                && inviteActions.content.right <= viewport.width + 1
+                && inviteActions.buttons.every(button => (
+                    button.height >= 44
+                    && button.left >= inviteActions.actions.left
+                    && button.right <= inviteActions.actions.right
+                    && button.paddingLeft >= 16
+                    && button.paddingRight >= 16
+                    && button.textLeftInset >= 15
+                    && button.textRightInset >= 15
+                    && button.textCenterDeltaX <= 1.5
+                    && button.textCenterDeltaY <= 2
+                    && !button.clipped
+                ))
+                && Math.abs(inviteActions.buttons[0].width - inviteActions.buttons[1].width) <= 1
+                && inviteActions.buttons[1].left - inviteActions.buttons[0].right >= 8,
+            `${viewport.label}: Cancel or Send invite lacks centered text padding or overflows the modal (${JSON.stringify(inviteActions)}).`
+        );
         await session.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
         await waitFor(session, `document.querySelector('#invite-modal')?.classList.contains('hidden')`, 'invite modal dismissal');
 
@@ -958,6 +1707,94 @@ async function runViewport({ browserPort, appUrl, viewport }) {
         invariant(JSON.stringify(preferredCart.ids) === JSON.stringify([1, 2, 3, 4]), `${viewport.label}: preferred-store item order is incorrect (${JSON.stringify(preferredCart)}).`);
         invariant(preferredCart.matches.join(',') === 'true,true,true,false' && /Alpha Supermarket/i.test(preferredCart.subtitle) && /Available at Alpha Supermarket/i.test(preferredCart.groupLabel), `${viewport.label}: preferred-store grouping is not clearly shown (${JSON.stringify(preferredCart)}).`);
 
+        const highPriorityPopup = await openDashboardHeroPopup(session, {
+            view: 'high',
+            ids: [1]
+        }, 'High priority hero popup');
+        invariant(
+            highPriorityPopup.pendingIntent === null
+                && highPriorityPopup.cardTag === 'BUTTON'
+                && highPriorityPopup.cardHasPopup === 'dialog'
+                && highPriorityPopup.role === 'dialog'
+                && highPriorityPopup.closeFocused
+                && /High priority/i.test(highPriorityPopup.title)
+                && highPriorityPopup.itemText.length === 1
+                && /Milk/i.test(highPriorityPopup.itemText[0]),
+            `${viewport.label}: High priority card did not open only its dashboard items (${JSON.stringify(highPriorityPopup)}).`
+        );
+        invariant(
+            highPriorityPopup.contentRect
+                && highPriorityPopup.contentRect.left >= -1
+                && highPriorityPopup.contentRect.right <= highPriorityPopup.viewport.width + 1
+                && highPriorityPopup.contentRect.top >= -1
+                && highPriorityPopup.contentRect.bottom <= highPriorityPopup.viewport.height + 1
+                && highPriorityPopup.closeRect?.width >= 44
+                && highPriorityPopup.closeRect?.height >= 44,
+            `${viewport.label}: High priority popup is clipped or its close action is too small (${JSON.stringify(highPriorityPopup)}).`
+        );
+        const scrolledHighPopupList = await session.evaluate(`(() => {
+            const list = document.querySelector('#dashboard-hero-popup-list');
+            if (!list) return null;
+            list.style.height = '2rem';
+            list.style.flex = '0 0 2rem';
+            list.scrollTop = list.scrollHeight;
+            return {
+                scrollTop: list.scrollTop,
+                scrollHeight: list.scrollHeight,
+                clientHeight: list.clientHeight
+            };
+        })()`);
+        invariant(
+            scrolledHighPopupList?.scrollHeight > scrolledHighPopupList?.clientHeight
+                && scrolledHighPopupList.scrollTop > 0,
+            `${viewport.label}: popup list fixture did not become scrollable (${JSON.stringify(scrolledHighPopupList)}).`
+        );
+        const closedHighPopup = await closeDashboardHeroPopup(session, 'high', 'closed High priority hero popup');
+        invariant(closedHighPopup.hash === '#dashboard' && closedHighPopup.focusReturned, `${viewport.label}: closing the High priority popup did not stay on Home or restore card focus (${JSON.stringify(closedHighPopup)}).`);
+
+        const mediumPriorityPopup = await openDashboardHeroPopup(session, {
+            view: 'medium',
+            ids: [2, 3]
+        }, 'Medium priority hero popup');
+        invariant(
+            mediumPriorityPopup.pendingIntent === null
+                && mediumPriorityPopup.cardTag === 'BUTTON'
+                && mediumPriorityPopup.cardHasPopup === 'dialog'
+                && /Medium priority/i.test(mediumPriorityPopup.title)
+                && mediumPriorityPopup.itemText.length === 2
+                && mediumPriorityPopup.itemText.some(text => /Bread/i.test(text))
+                && mediumPriorityPopup.itemText.some(text => /Apples/i.test(text))
+                && mediumPriorityPopup.listScrollTop === 0
+                && mediumPriorityPopup.listRect
+                && mediumPriorityPopup.firstRowRect
+                && mediumPriorityPopup.firstRowRect.top >= mediumPriorityPopup.listRect.top - 1
+                && mediumPriorityPopup.firstRowRect.top < mediumPriorityPopup.listRect.bottom,
+            `${viewport.label}: Medium priority card did not open only its dashboard items (${JSON.stringify(mediumPriorityPopup)}).`
+        );
+        await session.evaluate(`(() => {
+            const list = document.querySelector('#dashboard-hero-popup-list');
+            list?.style.removeProperty('height');
+            list?.style.removeProperty('flex');
+            if (list) list.scrollTop = 0;
+        })()`);
+        const closedMediumPopup = await closeDashboardHeroPopup(session, 'medium', 'closed Medium priority hero popup');
+        invariant(closedMediumPopup.hash === '#dashboard' && closedMediumPopup.focusReturned, `${viewport.label}: closing the Medium priority popup did not stay on Home or restore card focus (${JSON.stringify(closedMediumPopup)}).`);
+
+        const completeCart = await openDashboardHeroCartView(session, {
+            view: 'all',
+            status: 'all',
+            priority: 'all',
+            ids: [1, 2, 3, 4]
+        }, 'Open cart hero card');
+        invariant(
+            completeCart.pendingIntent === null
+                && completeCart.heading === 'Items to buy'
+                && completeCart.cardContract.tag === 'A'
+                && completeCart.cardContract.href === '#cart'
+                && completeCart.cardContract.hasPopup === '',
+            `${viewport.label}: Open cart was not the sole card navigating to the complete cart (${JSON.stringify(completeCart)}).`
+        );
+
         await session.evaluate(`document.querySelector('[data-cart-item-id="1"] .item-checkbox')?.click()`);
         const completionChoices = await waitFor(session, `(() => {
             const modal = document.querySelector('#confirm-modal');
@@ -990,7 +1827,8 @@ async function runViewport({ browserPort, appUrl, viewport }) {
             screenWidth: 640,
             screenHeight: 568
         });
-        await delay(80);
+        // Inspect the final desktop-style row after the modal's opening transition settles.
+        await delay(350);
         const landscapeChoices = await session.evaluate(`(() => {
             const content = document.querySelector('#confirm-modal-content').getBoundingClientRect();
             const buttons = ['#confirm-modal-cancel', '#confirm-modal-alternate', '#confirm-modal-ok'].map(selector => {
@@ -1001,6 +1839,44 @@ async function runViewport({ browserPort, appUrl, viewport }) {
         })()`);
         invariant(landscapeChoices.content.width >= 440 && landscapeChoices.buttons.every(button => button.height >= 48 && button.left >= landscapeChoices.content.left && button.right <= landscapeChoices.content.right), `${viewport.label}: Complete Item landscape actions do not fit their dialog (${JSON.stringify(landscapeChoices)}).`);
         invariant(landscapeChoices.buttons.every((button, index, buttons) => index === 0 || (Math.abs(button.top - buttons[0].top) < 1 && button.left >= buttons[index - 1].right)), `${viewport.label}: Complete Item landscape actions wrap or overlap (${JSON.stringify(landscapeChoices)}).`);
+        await session.send('Emulation.setDeviceMetricsOverride', {
+            width: 1280,
+            height: 800,
+            deviceScaleFactor: 1,
+            mobile: false,
+            screenWidth: 1280,
+            screenHeight: 800
+        });
+        await delay(80);
+        const desktopChoices = await session.evaluate(`(() => {
+            const content = document.querySelector('#confirm-modal-content').getBoundingClientRect();
+            const actions = document.querySelector('#confirm-modal-actions').getBoundingClientRect();
+            const buttons = ['#confirm-modal-cancel', '#confirm-modal-alternate', '#confirm-modal-ok'].map(selector => {
+                const element = document.querySelector(selector);
+                const rect = element.getBoundingClientRect();
+                const style = getComputedStyle(element);
+                return {
+                    top: rect.top,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                    left: rect.left,
+                    width: rect.width,
+                    height: rect.height,
+                    radius: parseFloat(style.borderRadius) || 0,
+                    backgroundImage: style.backgroundImage
+                };
+            });
+            return {
+                content: { left: content.left, right: content.right, width: content.width },
+                actions: { left: actions.left, right: actions.right, width: actions.width },
+                buttons
+            };
+        })()`);
+        const [desktopCancel, desktopAlternate, desktopConfirm] = desktopChoices.buttons;
+        invariant(desktopChoices.content.width >= 500 && desktopChoices.actions.width >= 450, `${viewport.label}: Complete Item desktop dialog is still cramped (${JSON.stringify(desktopChoices)}).`);
+        invariant(desktopChoices.buttons.every(button => button.height >= 48 && button.radius < 16 && button.backgroundImage === 'none'), `${viewport.label}: Complete Item desktop actions retained the oversized phone treatment (${JSON.stringify(desktopChoices)}).`);
+        invariant(desktopChoices.buttons.every(button => Math.abs(button.top - desktopCancel.top) < 1), `${viewport.label}: Complete Item desktop actions are not aligned (${JSON.stringify(desktopChoices)}).`);
+        invariant(desktopAlternate.left - desktopCancel.right >= 32 && desktopConfirm.left - desktopAlternate.right >= 10, `${viewport.label}: Complete Item desktop outcomes are not clearly separated from Cancel (${JSON.stringify(desktopChoices)}).`);
         await session.send('Emulation.setDeviceMetricsOverride', {
             width: viewport.width,
             height: viewport.height,
@@ -1022,6 +1898,26 @@ async function runViewport({ browserPort, appUrl, viewport }) {
             };
         })()`, 'shared cannot-find item status');
         invariant(/Family Member at Alpha Supermarket/i.test(cannotFind.rowText) && cannotFind.statusCount === '1', `${viewport.label}: Cannot find status omitted the reporting member or selected shop (${JSON.stringify(cannotFind)}).`);
+
+        const cannotFindPopup = await openDashboardHeroPopup(session, {
+            view: 'not_found',
+            ids: [1]
+        }, 'Cannot find hero popup');
+        invariant(
+            cannotFindPopup.pendingIntent === null
+                && cannotFindPopup.cardTag === 'BUTTON'
+                && cannotFindPopup.cardHasPopup === 'dialog'
+                && /Cannot find/i.test(cannotFindPopup.title)
+                && cannotFindPopup.itemText.length === 1
+                && /Milk/i.test(cannotFindPopup.itemText[0])
+                && /Cannot find|Alpha Supermarket|Family Member/i.test(cannotFindPopup.itemText[0]),
+            `${viewport.label}: Cannot find card did not open only the shared missing item on Home (${JSON.stringify(cannotFindPopup)}).`
+        );
+        const closedCannotFindPopup = await closeDashboardHeroPopup(session, 'not_found', 'closed Cannot find hero popup');
+        invariant(closedCannotFindPopup.hash === '#dashboard' && closedCannotFindPopup.focusReturned, `${viewport.label}: closing the Cannot find popup did not stay on Home or restore card focus (${JSON.stringify(closedCannotFindPopup)}).`);
+
+        await session.evaluate(`window.location.hash = '#cart'`);
+        await waitFor(session, `Boolean(document.querySelector('[data-cart-item-id="1"]'))`, 'cart after Cannot find hero popup');
 
         await session.evaluate(`(() => {
             const filter = document.querySelector('#cart-status-filter');

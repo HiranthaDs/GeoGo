@@ -84,7 +84,7 @@
     <noscript><style>html.geo-go-booting body > :not(#geo-go-boot-loader) { visibility: visible; } #geo-go-boot-loader { display: none !important; }</style></noscript>
 
     <!-- Leaflet, PeerJS, and Chart.js are bundled and loaded by the app -->
-  <script type="module" crossorigin src="./assets/index-B18JxAaE.js"></script>
+  <script type="module" crossorigin src="./assets/index-Di638eG0.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/preload-helper-HclGiUj8.js">
 </head>
 <body class="bg-surface text-on-surface antialiased h-[100dvh] overflow-hidden overscroll-none flex flex-col font-body-md selection:bg-primary-container selection:text-on-primary-container">
@@ -183,9 +183,9 @@
             <input type="text" id="invite-name-input" autocomplete="name" maxlength="60" placeholder="e.g. Nimal" class="w-full bg-surface-container-low text-on-surface placeholder-outline rounded-xl px-4 py-3 focus:outline-none border border-outline-variant font-body-md">
             <label for="invite-email-input" class="text-[12px] font-bold text-on-surface-variant -mb-2">Google account email</label>
             <input type="email" id="invite-email-input" autocomplete="email" placeholder="family@example.com" class="w-full bg-surface-container-low text-on-surface placeholder-outline rounded-xl px-4 py-3 focus:outline-none border border-outline-variant font-body-md">
-            <div class="flex justify-end gap-3 mt-2">
-                <button type="button" onclick="window.closeInviteModal()" class="btn-quiet">Cancel</button>
-                <button type="button" onclick="window.sendInvite()" class="btn-primary">Send invite</button>
+            <div class="invite-modal-actions">
+                <button id="invite-modal-cancel" type="button" onclick="window.closeInviteModal()" class="btn-quiet">Cancel</button>
+                <button id="invite-modal-send" type="button" onclick="window.sendInvite()" class="btn-primary">Send invite</button>
             </div>
         </div>
     </div>
@@ -322,6 +322,6 @@
             <button id="ios-pwa-done" type="button" onclick="window.closeIOSPWAModal()" class="btn-primary w-full mt-4">Done</button>
         </div>
     </div>
-
+
 </body>
 </html>

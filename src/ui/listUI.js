@@ -10,6 +10,7 @@ import { getRadarSnapshot } from '../core/geofenceEngine.js';
 import { isItemBuyableAtStore, sortItemsForPreferredStore } from '../core/storeMatching.js';
 import { getCurrentDeviceContext } from '../core/deviceIdentity.js';
 import { getSmartRecommendations } from '../core/shoppingRecommendations.js';
+import { matchesCartFilters, normalizeCartPriority } from '../core/cartFilters.js';
 
 let selectedCategory = CATEGORIES[0];
 // Cart routes create fresh inputs; track nodes while keeping the document listener singular.
@@ -110,8 +111,15 @@ export function renderList() {
     const notFoundCount = allActiveItems.filter(isGroceryItemNotFound).length;
     const preferredStore = getRadarSnapshot().selectedStore;
     const statusFilterElement = document.getElementById('cart-status-filter');
+    const priorityFilterElement = document.getElementById('cart-priority-filter');
     let statusFilter = statusFilterElement?.value || 'all';
-    if (notFoundCount === 0 && statusFilter === 'not_found') {
+    const priorityFilter = priorityFilterElement?.value || 'all';
+    const allowEmptyNotFound = statusFilterElement?.dataset.allowEmptyNotFound === 'true';
+    if (notFoundCount > 0 && allowEmptyNotFound) {
+        // Results have now existed. If the last one is restored later, return
+        // to the full list just like a status filter chosen inside the cart.
+        delete statusFilterElement.dataset.allowEmptyNotFound;
+    } else if (notFoundCount === 0 && statusFilter === 'not_found' && !allowEmptyNotFound) {
         // Do not strand the user in an empty filter after the last marked item is restored.
         statusFilter = 'all';
         statusFilterElement.value = 'all';
@@ -123,8 +131,32 @@ export function renderList() {
         notFoundSummary.classList.toggle('hidden', notFoundCount === 0);
         notFoundSummary.classList.toggle('flex', notFoundCount > 0);
     }
+    const listHeading = document.getElementById('cart-list-heading');
     const listSubtitle = document.getElementById('cart-list-subtitle');
-    if (listSubtitle) {
+    if (listHeading) {
+        if (statusFilter === 'not_found' && priorityFilter !== 'all') {
+            listHeading.textContent = `${priorityFilter} priority · Cannot find`;
+        } else if (statusFilter === 'not_found') {
+            listHeading.textContent = 'Cannot find items';
+        } else if (priorityFilter !== 'all') {
+            listHeading.textContent = `${priorityFilter} priority items`;
+        } else {
+            listHeading.textContent = 'Items to buy';
+        }
+    }
+    if (listSubtitle && priorityFilter !== 'all') {
+        const statusDetail = statusFilter === 'not_found'
+            ? ' that are marked Cannot find'
+            : (statusFilter === 'needed' ? ' still needed' : '');
+        const legacyDetail = priorityFilter === 'Medium' ? ' Items without a priority are included.' : '';
+        listSubtitle.textContent = `Showing ${priorityFilter.toLowerCase()} priority items${statusDetail}.${legacyDetail}`;
+    } else if (listSubtitle && statusFilter === 'not_found') {
+        listSubtitle.textContent = notFoundCount > 0
+            ? `Showing ${notFoundCount} item${notFoundCount === 1 ? '' : 's'} marked Cannot find. Tap the tag to put an item back.`
+            : 'Showing items marked Cannot find.';
+    } else if (listSubtitle && statusFilter === 'needed') {
+        listSubtitle.textContent = 'Showing items that are still needed.';
+    } else if (listSubtitle) {
         listSubtitle.textContent = notFoundCount > 0
             ? `${notFoundCount} item${notFoundCount === 1 ? '' : 's'} marked Cannot find. Tap the tag to put an item back.`
             : preferredStore
@@ -135,10 +167,11 @@ export function renderList() {
     const filteredItems = allActiveItems.filter(item => {
         const matchesText = !filterText || String(item.name || '').toLocaleLowerCase().includes(filterText);
         const notFound = isGroceryItemNotFound(item);
-        const matchesStatus = statusFilter === 'all'
-            || (statusFilter === 'not_found' && notFound)
-            || (statusFilter === 'needed' && !notFound);
-        return matchesText && matchesStatus;
+        return matchesText && matchesCartFilters(
+            item,
+            { status: statusFilter, priority: priorityFilter },
+            notFound
+        );
     });
     // Availability is the tie order; status and priority are the primary keys below.
     const activeItems = sortItemsForPreferredStore(filteredItems, preferredStore)
@@ -149,12 +182,13 @@ export function renderList() {
             
             // Sort by Priority
             const priorityWeight = { 'High': 3, 'Medium': 2, 'Low': 1 };
-            const weightA = priorityWeight[a.priority || 'Medium'] || 2;
-            const weightB = priorityWeight[b.priority || 'Medium'] || 2;
+            const weightA = priorityWeight[normalizeCartPriority(a.priority)];
+            const weightB = priorityWeight[normalizeCartPriority(b.priority)];
             return weightB - weightA; // High priority first
         });
 
-    if (allActiveItems.length === 0) {
+    const hasActiveFilter = Boolean(filterText) || statusFilter !== 'all' || priorityFilter !== 'all';
+    if (allActiveItems.length === 0 && !hasActiveFilter) {
         const emptyState = document.createElement('li');
         emptyState.className = 'min-h-[230px] flex flex-col items-center justify-center text-center px-5 py-8 rounded-2xl bg-surface-container-low';
         emptyState.innerHTML = `
@@ -169,7 +203,22 @@ export function renderList() {
     if (activeItems.length === 0) {
         const noMatches = document.createElement('li');
         noMatches.className = 'min-h-[160px] flex flex-col items-center justify-center text-center px-5 py-7 rounded-2xl bg-surface-container-low';
-        noMatches.innerHTML = '<p class="text-[16px] font-extrabold text-on-surface">No matching items</p><p class="text-[13px] text-slate-text mt-1">Try a different search or status filter.</p>';
+        let emptyTitle = 'No matching items';
+        let emptyDetail = 'Try a different search, status, or priority filter.';
+        if (!filterText && statusFilter === 'not_found' && priorityFilter !== 'all') {
+            emptyTitle = `No ${priorityFilter.toLowerCase()} priority items marked Cannot find`;
+            emptyDetail = 'Try another priority or view all Cannot find items.';
+        } else if (!filterText && statusFilter === 'not_found') {
+            emptyTitle = 'No items marked Cannot find';
+            emptyDetail = 'Items marked Cannot find will appear here.';
+        } else if (!filterText && priorityFilter !== 'all') {
+            emptyTitle = `No ${priorityFilter.toLowerCase()} priority items`;
+            emptyDetail = 'Try another priority or view all items.';
+        } else if (!filterText && statusFilter === 'needed') {
+            emptyTitle = 'No needed items';
+            emptyDetail = 'Items put back on the list will appear here.';
+        }
+        noMatches.innerHTML = `<p class="text-[16px] font-extrabold text-on-surface">${emptyTitle}</p><p class="text-[13px] text-slate-text mt-1">${emptyDetail}</p>`;
         listContainer.appendChild(noMatches);
         return;
     }

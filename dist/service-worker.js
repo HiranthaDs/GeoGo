@@ -1,5 +1,5 @@
 // Vite injects the precache list and fingerprints its current build inputs.
-const CACHE_NAME = 'geogo-53dd2c9b3b48';
+const CACHE_NAME = 'geogo-526fd8d053fa';
 const SCOPE_URL = self.registration.scope;
 const SCOPE_PATH = new URL(SCOPE_URL).pathname;
 
@@ -9,7 +9,7 @@ function toScopedUrl(path = '') {
 }
 
 const APP_SHELL = ['', 'index.html', 'manifest.json', 'assets/Logo.png', 'assets/app-icon.png'];
-const BUILD_ASSETS = ["/assets/app-icon-192.png","/assets/app-icon-512.png","/assets/app-icon-maskable-192.png","/assets/app-icon-maskable-512.png","/assets/app-icon.png","/assets/apple-touch-icon.png","/assets/auto-DWnHL5VY.js","/assets/firebase-C0SKnVoi.js","/assets/index-B18JxAaE.js","/assets/leaflet-CcXJxNtP.css","/assets/leaflet-CtnpBzmp.js","/assets/Logo.png","/assets/main-CmJAa9i8.js","/assets/main-DmeBIgw5.css","/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2","/assets/manrope-greek-wght-normal-DL7QRZyv.woff2","/assets/manrope-latin-ext-wght-normal-Ch3YOpNY.woff2","/assets/manrope-latin-wght-normal-DHIcAJRg.woff2","/assets/manrope-vietnamese-wght-normal-usUDDRr7.woff2","/assets/peerjs-CxIH7lJy.js","/assets/preload-helper-HclGiUj8.js","/assets/rolldown-runtime-QTnfLwEv.js","/index.html","/manifest.json"];
+const BUILD_ASSETS = ["/assets/app-icon-192.png","/assets/app-icon-512.png","/assets/app-icon-maskable-192.png","/assets/app-icon-maskable-512.png","/assets/app-icon.png","/assets/apple-touch-icon.png","/assets/auto-DWnHL5VY.js","/assets/firebase-C0SKnVoi.js","/assets/hero images/cannotfind.png","/assets/hero images/gotocart.png","/assets/hero images/highpriority.png","/assets/hero images/midpriority.png","/assets/index-Di638eG0.js","/assets/leaflet-CcXJxNtP.css","/assets/leaflet-CtnpBzmp.js","/assets/Logo.png","/assets/main-B3CkEgzp.js","/assets/main-qY7OOH5-.css","/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2","/assets/manrope-greek-wght-normal-DL7QRZyv.woff2","/assets/manrope-latin-ext-wght-normal-Ch3YOpNY.woff2","/assets/manrope-latin-wght-normal-DHIcAJRg.woff2","/assets/manrope-vietnamese-wght-normal-usUDDRr7.woff2","/assets/peerjs-CxIH7lJy.js","/assets/preload-helper-HclGiUj8.js","/assets/rolldown-runtime-QTnfLwEv.js","/index.html","/manifest.json"];
 const PRECACHE_URLS = [...new Set([...APP_SHELL, ...BUILD_ASSETS].map(toScopedUrl))];
 const PRECACHE_URL_SET = new Set(PRECACHE_URLS);
 const NAVIGATION_FALLBACK_URL = toScopedUrl('index.html');

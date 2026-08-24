@@ -43,6 +43,7 @@ import {
     setGroceryItems,
     setShoppingPresence as setLocalShoppingPresence
 } from './core/stateStore.js';
+import { normalizeCartPriority } from './core/cartFilters.js';
 import {
     showInviteModal,
     closeInviteModal,
@@ -187,6 +188,23 @@ function updateDashboardOverview(activeItems) {
     const actionIcon = document.getElementById('dashboard-primary-icon');
     const actionLabel = document.getElementById('dashboard-primary-label');
     const snapshot = getRadarSnapshot();
+
+    const heroCounts = {
+        high: activeItems.filter(item => normalizeCartPriority(item.priority) === 'High').length,
+        medium: activeItems.filter(item => normalizeCartPriority(item.priority) === 'Medium').length,
+        not_found: activeItems.filter(isGroceryItemNotFound).length,
+        all: activeItems.length
+    };
+    Object.entries(heroCounts).forEach(([view, count]) => {
+        const countElement = document.querySelector(`[data-dashboard-hero-count="${view}"]`);
+        const card = document.querySelector(`[data-hero-cart-view="${view}"]`);
+        const countCopy = `${count} ${count === 1 ? 'item' : 'items'}`;
+        if (countElement) countElement.textContent = countCopy;
+        if (card) {
+            const actionCopy = view === 'all' ? 'Open all items in cart' : 'Open item preview';
+            card.setAttribute('aria-label', `${card.dataset.heroLabel}: ${countCopy}. ${actionCopy}`);
+        }
+    });
 
     if (previewCount) previewCount.textContent = `${activeItems.length} ${activeItems.length === 1 ? 'item' : 'items'}`;
     if (preview) {

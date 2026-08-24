@@ -1,6 +1,9 @@
+import { consumeCartViewIntent } from '../../core/cartFilters.js';
+
 export function renderCart() {
     const container = document.createElement('div');
     container.className = 'app-page fade-in max-w-5xl mx-auto';
+    const viewIntent = consumeCartViewIntent();
 
     container.innerHTML = `
         <header class="page-header">
@@ -67,8 +70,8 @@ export function renderCart() {
                     <h3 id="cart-list-heading" class="text-[19px] font-extrabold tracking-[-0.02em] text-on-surface">Items to buy</h3>
                     <p id="cart-list-subtitle" class="text-[12px] text-slate-text mt-0.5">Check an item when it is in your basket.</p>
                 </div>
-                <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:w-[390px]">
-                    <label class="relative min-w-0">
+                <div class="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:w-[560px]">
+                    <label class="relative min-w-0 col-span-2 sm:col-span-1">
                         <span class="sr-only">Filter cart items</span>
                         <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[17px] text-slate-text">search</span>
                         <input id="cart-filter-input" type="search" autocomplete="off" placeholder="Find an item" class="w-full h-11 rounded-xl border border-outline-variant bg-surface-container-low pl-10 pr-3 text-[13px] focus:outline-none">
@@ -81,12 +84,33 @@ export function renderCart() {
                             <option value="not_found">Cannot find</option>
                         </select>
                     </label>
+                    <label>
+                        <span class="sr-only">Filter by item priority</span>
+                        <select id="cart-priority-filter" aria-label="Filter by item priority" class="h-11 w-full rounded-xl border border-outline-variant bg-surface-container-low pl-3 pr-8 text-[12px] font-bold text-on-surface focus:outline-none">
+                            <option value="all">All</option>
+                            <option value="High">High</option>
+                            <option value="Medium">Medium</option>
+                            <option value="Low">Low</option>
+                        </select>
+                    </label>
                 </div>
             </div>
 
             <ul id="grocery-list" class="flex flex-col gap-2.5" aria-live="polite"></ul>
         </section>
     `;
+
+    const initialStatusFilter = container.querySelector('#cart-status-filter');
+    const initialPriorityFilter = container.querySelector('#cart-priority-filter');
+    if (viewIntent) {
+        initialStatusFilter.value = viewIntent.status;
+        initialPriorityFilter.value = viewIntent.priority;
+        if (viewIntent.view === 'not_found') {
+            // A card click is allowed to open a meaningful empty filtered view.
+            // Once results have existed, the normal last-item restore reset resumes.
+            initialStatusFilter.dataset.allowEmptyNotFound = 'true';
+        }
+    }
 
     // Bind after the router attaches this subtree; main.js owns the mutation bridges.
     setTimeout(() => {
@@ -98,10 +122,16 @@ export function renderCart() {
             }
         });
         container.querySelector('#cart-filter-input')?.addEventListener('input', () => window.renderList?.());
-        container.querySelector('#cart-status-filter')?.addEventListener('change', () => window.renderList?.());
+        container.querySelector('#cart-status-filter')?.addEventListener('change', event => {
+            delete event.currentTarget.dataset.allowEmptyNotFound;
+            window.renderList?.();
+        });
+        container.querySelector('#cart-priority-filter')?.addEventListener('change', () => window.renderList?.());
         container.querySelector('[data-show-not-found]')?.addEventListener('click', () => {
             const filter = container.querySelector('#cart-status-filter');
+            const priorityFilter = container.querySelector('#cart-priority-filter');
             if (filter) filter.value = 'not_found';
+            if (priorityFilter) priorityFilter.value = 'all';
             window.renderList?.();
             container.querySelector('#grocery-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
