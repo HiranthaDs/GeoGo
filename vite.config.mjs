@@ -3,8 +3,8 @@ import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
 
-// Exclude host metadata and the worker itself from the worker's precache fingerprint.
-const DEPLOYMENT_CONTROL_FILES = new Set(['/service-worker.js', '/_headers', '/_redirects']);
+// Exclude the generated worker from its own precache fingerprint.
+const DEPLOYMENT_CONTROL_FILES = new Set(['/service-worker.js']);
 
 function listBuildFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {

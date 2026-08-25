@@ -32,7 +32,7 @@ export function resolveFirebaseConfig(environmentConfig = {}) {
     const suppliedRequiredKeys = REQUIRED_FIREBASE_KEYS.filter(key => overrides[key]);
 
     // Never combine two Firebase projects accidentally. Overrides are accepted
-    // only as a complete set; one stray Netlify variable fails startup clearly.
+    // only as a complete set; one stray deployment variable fails startup clearly.
     if (suppliedRequiredKeys.length > 0 && suppliedRequiredKeys.length !== REQUIRED_FIREBASE_KEYS.length) {
         const missingKeys = REQUIRED_FIREBASE_KEYS.filter(key => !overrides[key]);
         const error = new Error(`Incomplete Firebase configuration. Missing: ${missingKeys.join(', ')}`);

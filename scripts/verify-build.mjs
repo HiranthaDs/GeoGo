@@ -2,7 +2,7 @@ import { access, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 // Post-build contract test: reject deploys with missing imports, incomplete PWA
-// assets, stale cache markers, or Netlify settings that can serve HTML as code.
+// assets, stale cache markers, or Vercel settings that can serve stale content.
 const root = path.resolve(import.meta.dirname, '..');
 const output = path.join(root, 'dist');
 
@@ -13,7 +13,8 @@ function invariant(condition, message) {
 const html = await readFile(path.join(output, 'index.html'), 'utf8');
 const serviceWorker = await readFile(path.join(output, 'service-worker.js'), 'utf8');
 const manifest = JSON.parse(await readFile(path.join(output, 'manifest.json'), 'utf8'));
-const netlifyConfig = await readFile(path.join(root, 'netlify.toml'), 'utf8');
+const vercelConfig = JSON.parse(await readFile(path.join(root, 'vercel.json'), 'utf8'));
+const packageConfig = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const requiredHeroImages = [
     { file: 'highpriority.png', width: 1080, height: 1313 },
     { file: 'midpriority.png', width: 638, height: 775 },
@@ -23,7 +24,6 @@ const requiredHeroImages = [
 const moduleUrls = [...html.matchAll(/<script[^>]+type=["']module["'][^>]+src=["']([^"']+)["']/gi)]
     .map(match => match[1]);
 const assetFiles = await readdir(path.join(output, 'assets'));
-const outputFiles = await readdir(output);
 const stylesheetUrls = assetFiles
     .filter(file => file.endsWith('.css'))
     .map(file => `/assets/${file}`);
@@ -130,14 +130,24 @@ invariant(
 const cacheName = serviceWorker.match(/const CACHE_NAME = '([^']+)'/)?.[1] || '';
 invariant(/^geogo-[a-f0-9]{12}$/.test(cacheName), `the service-worker cache name is not build-specific (${cacheName || 'missing'})`);
 invariant(!serviceWorker.includes('__GEO_GO_BUILD_VERSION__'), 'the service-worker build version was not injected');
-invariant(!serviceWorker.includes('/_redirects'), 'Netlify deployment controls must not be precached');
-invariant(!outputFiles.includes('_redirects'), 'the obsolete Netlify SPA rewrite was copied into dist');
 
-invariant(/command\s*=\s*["']npm run build["']/.test(netlifyConfig), 'Netlify is not configured to build the production app');
-invariant(/publish\s*=\s*["']dist["']/.test(netlifyConfig), 'Netlify is not configured to publish dist');
-invariant(/NODE_VERSION\s*=\s*["']22["']/.test(netlifyConfig), 'Netlify does not pin a Vite-compatible Node version');
-invariant(!/\[\[redirects\]\]/.test(netlifyConfig), 'the hash-routed app must not rewrite missing assets to index.html');
-invariant(/for\s*=\s*["']\/assets\/\*["'][\s\S]*?immutable/.test(netlifyConfig), 'Netlify immutable asset caching is missing');
-invariant(/for\s*=\s*["']\/service-worker\.js["'][\s\S]*?no-cache/.test(netlifyConfig), 'the service worker must be revalidated on every deploy');
+function deploymentHeader(source, key) {
+    const rule = vercelConfig.headers?.find(candidate => candidate.source === source);
+    return rule?.headers?.find(header => header.key?.toLowerCase() === key.toLowerCase())?.value || '';
+}
+
+invariant(vercelConfig.framework === 'vite', 'Vercel is not configured for Vite');
+invariant(vercelConfig.buildCommand === 'npm run build', 'Vercel is not configured to run the verified production build');
+invariant(vercelConfig.outputDirectory === 'dist', 'Vercel is not configured to publish dist');
+invariant(packageConfig.engines?.node === '22.x', 'Vercel does not have a Vite-compatible Node version pinned');
+invariant(!vercelConfig.rewrites?.length, 'the hash-routed app must not rewrite missing assets to index.html');
+invariant(/nosniff/i.test(deploymentHeader('/(.*)', 'X-Content-Type-Options')), 'Vercel content-type protection is missing');
+invariant(/strict-origin-when-cross-origin/i.test(deploymentHeader('/(.*)', 'Referrer-Policy')), 'Vercel referrer protection is missing');
+invariant(/no-cache/i.test(deploymentHeader('/', 'Cache-Control')), 'Vercel root HTML caching is unsafe');
+invariant(/no-cache/i.test(deploymentHeader('/index.html', 'Cache-Control')), 'Vercel index HTML caching is unsafe');
+invariant(/no-cache/i.test(deploymentHeader('/service-worker.js', 'Cache-Control')), 'the service worker must be revalidated on every deploy');
+invariant(deploymentHeader('/service-worker.js', 'Service-Worker-Allowed') === '/', 'the service-worker scope header is missing');
+invariant(/no-cache/i.test(deploymentHeader('/manifest.json', 'Cache-Control')), 'the web app manifest must be revalidated');
+invariant(/immutable/i.test(deploymentHeader('/assets/(.*)', 'Cache-Control')), 'Vercel immutable asset caching is missing');
 
 console.log(`Build verification: PASS (${stylesheetUrls.length} stylesheets, ${javascriptFiles.length} JavaScript assets, cache ${cacheName})`);

@@ -3,8 +3,8 @@ import { connectAuthEmulator, getAuth, GoogleAuthProvider } from 'firebase/auth'
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import { resolveFirebaseConfig } from './firebaseOptions.js';
 
-// A complete VITE_FIREBASE_* set selects another project; when Netlify has no
-// overrides, the resolver uses the checked-in public web-client configuration.
+// A complete VITE_FIREBASE_* set selects another project; when the deployment
+// has no overrides, the resolver uses the checked-in public web configuration.
 const firebaseConfig = resolveFirebaseConfig({
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
     authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,

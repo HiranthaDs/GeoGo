@@ -7,7 +7,7 @@ import process from 'node:process';
 import { spawn } from 'node:child_process';
 
 // Browser-level deployment smoke test. Default mode serves the repository root
-// to exercise the compiled fallback; --dist-root mirrors Netlify's publish root.
+// to exercise the compiled fallback; --dist-root serves the production output.
 const ROOT = resolve(import.meta.dirname, '..');
 const DIST = join(ROOT, 'dist');
 const DIST_ROOT_MODE = process.argv.includes('--dist-root');
@@ -539,7 +539,7 @@ async function main() {
         invariant(missingAsset.status === 404, `A missing JavaScript asset returned ${missingAsset.status} instead of 404.`);
         invariant(!String(missingAsset.headers.get('content-type')).includes('text/html'), 'A missing JavaScript asset was replaced with HTML.');
 
-        console.log(`Geo Go ${DIST_ROOT_MODE ? 'Netlify dist-root' : 'repository-root static'} smoke test: PASS`);
+        console.log(`Geo Go ${DIST_ROOT_MODE ? 'production dist-root' : 'repository-root static'} smoke test: PASS`);
         console.log(JSON.stringify({
             origin: staticServer.origin,
             mode: result.mode,
@@ -560,7 +560,7 @@ async function main() {
 }
 
 main().catch(error => {
-    console.error(`Geo Go ${DIST_ROOT_MODE ? 'Netlify dist-root' : 'repository-root static'} smoke test: FAIL`);
+    console.error(`Geo Go ${DIST_ROOT_MODE ? 'production dist-root' : 'repository-root static'} smoke test: FAIL`);
     console.error(error.stack || error);
     process.exitCode = 1;
 });

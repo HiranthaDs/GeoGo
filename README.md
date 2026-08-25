@@ -1,5 +1,6 @@
 # Geo Go
 
+<<<<<<< ours
 Geo Go is a collaborative shopping-list PWA with a 500 m geofence radar. It discovers shops that match active list categories, lets the user choose or change a destination, draws a resilient route, and provides visual, vibration, system, and spoken shopping reminders.
 
 ## How it works
@@ -41,15 +42,36 @@ Geo Go is a collaborative shopping-list PWA with a 500 m geofence radar. It disc
 - Automated boundary, deduplication, and voice behavior tests
 
 ## Run locally
+=======
+Geo Go is a collaborative shopping-list Progressive Web App (PWA). It helps individuals, families, and groups organize shopping items, share lists in real time, find relevant shops within 500 m, and receive reminders while shopping.
+
+## Live App
+
+Geo Go is hosted on Vercel: [Open Geo Go](https://geogo-app.vercel.app)
+
+## Setup
+
+### Requirements
+
+- Node.js 22
+- npm
+- A modern browser with location support
+
+### Run locally
+
+Open the project folder in a terminal, then run:
+>>>>>>> theirs
 
 ```bash
 npm install
 npm start
 ```
 
+<<<<<<< ours
 Open the displayed localhost URL. Add shopping items, open **Map**, enable **Voice**, and press **Start live radar**. Browser location, audio, and notification permissions may be required. Detailed voice configuration remains available under **Sharing**; the Map keeps only the simple Voice On/Off control.
 
-Geo Go should normally be opened through the Vite URL printed by `npm start`. If VS Code Live Server is used instead, run `npm run build` first; the startup loader automatically switches to the verified files in `dist/` so Tailwind, fonts, icons, and application modules still load correctly. A stale development server must be restarted after PostCSS or Tailwind configuration changes.
+Geo Go should normally be opened through the Vite URL printed by `npm start`. If VS Code Live Server is used instead, run `npm run build` first; the startup
+ loader automatically switches to the verified files in `dist/` so Tailwind, fonts, icons, and application modules still load correctly. A stale development server must be restarted after PostCSS or Tailwind configuration changes.
 
 ## Deploy to Netlify
 
@@ -93,3 +115,28 @@ Build and serve `dist/` from HTTPS (or use localhost during development), open *
 ## Browser limitations
 
 Spoken alerts use the browser's Web Speech API and work while the app is active in the foreground. Installed voice names vary by operating system; Geo Go prefers a known female English voice, exposes a manual voice picker, and falls back to the best compatible local voice. Background or locked-screen delivery uses system notifications because browser speech synthesis is not available from service workers. If precise GPS is unavailable, Geo Go clearly labels the location as approximate and pauses 500 m alerts until accuracy improves.
+=======
+Open the local URL shown in the terminal. For the complete experience, allow precise location and notification permissions when the browser requests them.
+
+Firebase is already configured for this project. No `.env` file, database migration, or seed data is required for local setup.
+
+To create and preview a production build locally:
+
+```bash
+npm run build
+npm run preview
+```
+
+## Features
+
+- **Smart shopping lists:** Add categorized items, set priorities, search and filter the list, and prevent accidental duplicates.
+- **Item status tracking:** Mark items as **Bought** or **Cannot find**, and restore them when needed.
+- **500 m live radar:** Use precise location data to find nearby shops that match the categories of active shopping items.
+- **Maps and directions:** Select a shop, view nearby locations and walking routes, or open the destination in Google Maps.
+- **Shopping reminders:** Receive on-screen, spoken, sound, vibration, and system notifications when a matching shop is nearby.
+- **Real-time sharing:** Synchronize lists through Firebase cloud rooms or connect to a nearby room using a four-digit PIN.
+- **Accounts and invitations:** Sign in with Google, invite members, and manage shared shopping rooms.
+- **Live member activity:** See who is currently shopping and follow shared list activity and recent purchases.
+- **Analytics:** Explore purchase history with filters, charts, rankings, shopper insights, and CSV export.
+- **Installable PWA:** Install Geo Go on supported devices and use locally saved data with service-worker caching.
+>>>>>>> theirs
