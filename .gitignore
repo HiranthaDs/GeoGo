@@ -82,7 +82,6 @@ build/Release/
 *.sublime-project
 *.sublime-workspace
 
-# AI coding-assistant metadata, rules, prompts, caches, and local configuration
 .cursor/
 .cursorignore
 .cursorindexingignore
