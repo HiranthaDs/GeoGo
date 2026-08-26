@@ -8,7 +8,7 @@ Geo Go is a mobile-first shopping-list Progressive Web App with nearby-shop dete
 
 ## Run from the Submitted ZIP
 
-These instructions are for a new Windows PC using the renamed GitHub source archive `2433350-artifact.zip`.
+Instructions for `2433350-artifact.zip`.
 
 ### 1. Extract the Project
 
