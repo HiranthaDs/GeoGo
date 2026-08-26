@@ -1,0 +1,252 @@
+GEO GO - COMPACT USER MANUAL
+============================
+
+Version 1.0.0
+Live app: https://geogo-app.vercel.app
+
+
+1. QUICK START
+--------------
+
+1. Open Geo Go.
+2. Open Cart.
+3. Enter an item name.
+4. Choose its category and High, Medium, or Low priority.
+5. Select Add item.
+6. Open Map and select Start live radar.
+7. Allow location access.
+8. Select a matching nearby shop.
+
+Use a current Chrome or Edge browser over HTTPS or localhost. Internet is
+required for maps, shop searches, routes, sharing, and Google sign-in.
+
+
+2. MAIN SCREENS
+---------------
+
+Home:
+  List summaries, Quick add, room activity, and sharing status.
+
+Cart:
+  Add, search, filter, complete, restore, or delete items.
+
+Map:
+  Find nearby matching shops, choose a destination, and open directions.
+
+Sharing:
+  Sign in, invite members, host/join a PIN room, change voice settings, and
+  install the app.
+
+Analytics / Insights:
+  View purchases and activity, apply filters, and export CSV data.
+
+
+3. SHOPPING LIST
+----------------
+
+Add an item:
+
+- Enter a name in Cart.
+- Select the most accurate category. Supermarket is the default.
+- Select a priority.
+- Select Add item or press Enter.
+- Duplicate active names are prevented.
+
+Item actions:
+
+Bought:
+  Select the round checkbox and confirm. The item leaves the active list and is
+  recorded in Analytics.
+
+Cannot find:
+  Select the Cannot find action. The item stays visible and the status is
+  shared. Select the undo-arrow action (Put back on list) to restore it.
+
+Delete:
+  Select Delete and confirm. A deleted item is not recorded as a purchase.
+
+Filters:
+
+- Search by item name.
+- Filter by Needed or Cannot find.
+- Filter by High, Medium, or Low priority.
+
+
+4. LIVE RADAR AND DIRECTIONS
+----------------------------
+
+Before starting:
+
+- Add at least one active item with the correct category.
+- Enable precise device location.
+- Connect to the internet.
+
+Open Map and select Start live radar. Matching shop cards show the shop name,
+distance, and number of matching items within 500 metres.
+
+Select a shop card or map marker. Route controls are:
+
+- Retry: calculate the route again.
+- Walking: open pedestrian directions in Google Maps.
+- Recenter: return the map to your current location.
+- Close: clear the shop and route.
+
+The in-app OSRM line is a road-route preview, not pedestrian guidance. Use
+Walking for pedestrian directions. If routing fails, the straight-line guide is
+only a direction hint and not a safe walking route.
+
+Near a matching shop, supported devices may show an alert, play sound, vibrate,
+speak a reminder, or display a system notification.
+
+Select Stop live radar when finished. If others can still see you shopping,
+select End my trip.
+
+
+5. SHARING
+----------
+
+DEVICE:
+  The list is stored only in the current browser.
+
+LOCAL:
+  Devices share through a four-digit nearby PIN.
+
+CLOUD:
+  Signed-in members share a persistent Firebase room.
+
+HYBRID:
+  Cloud and nearby sharing are active together.
+
+Host a nearby room:
+
+1. Open Sharing.
+2. Select Host a local list.
+3. Give the four-digit PIN to the other user.
+4. Keep Geo Go open and connected.
+
+Join a nearby room:
+
+1. Open Sharing.
+2. Enter the host's four-digit PIN.
+3. Select Join.
+
+Nearby PIN sharing requires internet access on both devices.
+
+Use cloud sharing:
+
+1. Open Sharing and select Sign in with Google.
+2. Select Add members.
+3. Enter the member's name and exact Google account email.
+4. Send the invitation.
+5. The member signs in with that email and accepts.
+
+Cloud members can update the list in real time. The cloud host can remove
+members or close the room. Cloud and nearby connections have separate Leave
+controls.
+
+Starting radar normally shares that you are shopping. On Map, use I'm shopping
+to share the status without radar and End my trip when finished.
+
+
+6. ALERTS AND APP INSTALLATION
+------------------------------
+
+Open Sharing > Voice alerts to turn speech on/off, select a device voice, or
+preview a reminder. Alert availability depends on browser, device, volume,
+notification permissions, and operating-system settings.
+
+Install Geo Go:
+
+- Android/Chrome/Edge: Sharing > Install Geo Go, or the browser Install menu.
+- iPhone/iPad: Safari > Share > Add to Home Screen.
+- Windows: use the Chrome or Edge install icon on the secure live site.
+
+Installation normally requires HTTPS or localhost.
+
+
+7. ANALYTICS AND DATA
+---------------------
+
+Analytics records items confirmed as Bought.
+
+- Choose 7 days, 30 days, 90 days, This year, or All time.
+- Filter by item, category, or shopper.
+- Select Export CSV to download the displayed records.
+- Select Refresh after a connection problem.
+
+Clearing lifetime history removes purchase/activity records but not current Cart
+items. In shared rooms, only the relevant host can clear history.
+
+Device-only lists and cached production files may remain available offline.
+Maps, routes, new shop searches, sign-in, live sync, and PIN connections require
+internet.
+
+Clearing browser site data or closing a private/incognito session can remove
+device-only information. Room members may see your name, profile image,
+shopping status, cart actions, and device information.
+
+
+8. PERMISSIONS
+--------------
+
+- Location: required for live radar, distances, and proximity alerts.
+- Notifications: optional; in-app alerts can still appear if denied.
+- Sound, speech, and vibration: optional and dependent on device support.
+- Google account: required only for cloud sharing.
+
+Change a denied permission in the browser's site settings, then refresh Geo Go.
+
+
+9. TROUBLESHOOTING
+------------------
+
+Downloaded project does not run:
+- Extract the complete ZIP.
+- Open a terminal in the folder containing package.json.
+- Follow the npm commands in README.md.
+- Do not double-click index.html.
+
+Location does not work:
+- Use HTTPS or http://localhost.
+- Allow precise location in browser/device settings.
+- Refresh and retry where GPS reception is stronger.
+
+No shops appear:
+- Confirm active items use the correct categories.
+- Check location and internet access.
+- OpenStreetMap shop data may be incomplete.
+
+Route does not work:
+- Check internet access and select Retry.
+- Use Walking to open Google Maps.
+- Do not follow the straight-line fallback as a walking path.
+
+Voice or notifications do not work:
+- Enable Voice alerts and use Preview reminder.
+- Check volume, silent/focus mode, and browser permissions.
+
+Google sign-in does not work:
+- Allow popups.
+- Use localhost or HTTPS.
+- Sign in with the exact invited email.
+
+PIN does not connect:
+- Enter exactly four digits.
+- Confirm the host still shows the PIN.
+- Keep the host open and check internet on both devices.
+
+
+10. SAFETY AND LIMITATIONS
+--------------------------
+
+A shop match indicates a compatible mapped category. It does not guarantee
+stock, price, opening hours, or accessibility.
+
+Distances and alerts depend on GPS accuracy and map data. Follow local signs,
+access rules, road conditions, and safe walking paths. Do not use Geo Go while
+driving.
+
+Geo Go is a shopping aid, not emergency navigation or safety tracking.
+
+
+END OF MANUAL
