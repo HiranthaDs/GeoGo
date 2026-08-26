@@ -1,219 +1,120 @@
 # Geo Go
 
-Geo Go is a mobile-first shopping-list Progressive Web App (PWA). It provides categorized shopping lists, nearby-shop detection, routes, reminders, real-time sharing, live shopping activity, and purchase analytics.
+Geo Go is a mobile-first shopping-list Progressive Web App with nearby-shop detection, reminders, routes, real-time sharing, and purchase analytics.
 
-- Live app: [https://geogo-app.vercel.app](https://geogo-app.vercel.app)
-- GitHub `dev` branch: [https://github.com/HiranthaDs/GeoGo/tree/dev](https://github.com/HiranthaDs/GeoGo/tree/dev)
-- User guide: [User manual.txt](./User%20manual.txt)
+**Live hosted app:** [https://geogo-app.vercel.app](https://geogo-app.vercel.app)
 
-## Requirements
+**User guide:** [User manual.txt](./User%20manual.txt)
 
-- Node.js 22.12.0 or later in the Node 22 release line (`22.x`)
-- npm, which is installed with Node.js
-- A current browser such as Chrome, Edge, Firefox, or Safari
-- Internet access to install dependencies and use online app features
-- Git only if using setup method 2
+## Run from the Submitted ZIP
 
-Check the installed versions in a terminal:
+These instructions are for a new Windows PC using the renamed GitHub source archive `2433350-artifact.zip`.
+
+### 1. Extract the Project
+
+1. Obtain `2433350-artifact.zip`.
+2. Right-click the file and select **Extract All**.
+3. Open the extracted folder that directly contains `package.json` and `package-lock.json`.
+
+Do not run the project from inside the compressed ZIP and do not open `index.html` directly.
+
+### 2. Install Node.js and npm
+
+Open PowerShell and install Node.js 22.x:
+
+```powershell
+winget install --id OpenJS.NodeJS.22 --exact --source winget --accept-package-agreements --accept-source-agreements
+```
+
+Approve the Windows installation prompt, then close and reopen PowerShell. Node.js includes a compatible version of npm; no separate npm installer is required.
+
+Check that both commands work:
 
 ```powershell
 node --version
-npm --version
+npm.cmd --version
 ```
 
-The Node.js version must be at least `v22.12.0` and lower than `v23.0.0`. The instructions below use Windows PowerShell, but the same `npm` commands work in macOS and Linux terminals.
+Node.js must be `v22.12.0` or newer, but below `v23`. The npm command must print a version number.
 
-Choose only one of the following setup methods.
+If `winget` is unavailable, use the [official Node.js installer](https://nodejs.org/en/download), select Node.js 22.x, keep the default options, and then run the npm commands above.
 
-## 1. Run the downloaded GitHub ZIP (campus submission)
+### 3. Install Geo Go Dependencies
 
-This is the recommended method for campus assessment. The submitted file is the unchanged `GeoGo-dev.zip` archive downloaded from the GitHub `dev` branch. Git software is not required to run it.
+The ZIP intentionally excludes `node_modules` because it is generated, very large, and can be recreated from `package-lock.json`.
 
-1. Obtain `GeoGo-dev.zip` using either source:
-
-   - For campus assessment, download the submitted ZIP from the campus portal.
-   - To obtain the same archive directly, open the [Geo Go `dev` branch](https://github.com/HiranthaDs/GeoGo/tree/dev), select **Code**, then **Download ZIP**, or use the [direct ZIP link](https://github.com/HiranthaDs/GeoGo/archive/refs/heads/dev.zip).
-
-2. Right-click `GeoGo-dev.zip` and select **Extract All**. Do not run the project from inside the compressed ZIP preview.
-3. Open the extracted `GeoGo-dev` folder.
-4. Confirm that the folder directly contains `package.json` and `package-lock.json`.
-5. Right-click an empty area in that folder and select **Open in Terminal**.
-6. Install the exact dependency versions recorded in the lockfile:
+1. In File Explorer, open the extracted folder that contains `package.json` and `package-lock.json`.
+2. Right-click an empty area in that folder and select **Open in Terminal**.
+3. Confirm that PowerShell is in the correct folder:
 
    ```powershell
-   npm ci
+   Get-Location
+   Test-Path .\package.json
+   Test-Path .\package-lock.json
    ```
 
-7. Start the development server:
+   Both `Test-Path` commands must display `True`. If either displays `False`, open the correct extracted folder before continuing.
+
+4. Confirm that Node.js and npm are available:
 
    ```powershell
-   npm run dev
+   node --version
+   npm.cmd --version
    ```
 
-8. Open the **Local** URL displayed in the terminal, normally [http://localhost:5173](http://localhost:5173).
-9. Press `Ctrl+C` in the terminal to stop the server.
-
-The GitHub ZIP does not contain Git history, the `.git` directory, ignored AI-assistant metadata, local configuration, caches, or `node_modules`. The `npm ci` command recreates `node_modules` from `package-lock.json`.
-
-## 2. Run with Git clone
-
-This method requires Git, Node.js, npm, and internet access.
-
-1. Open a terminal in the parent folder where the project should be downloaded.
-2. Clone the `dev` branch and enter the project folder:
+5. Install the exact locked dependencies:
 
    ```powershell
-   git clone --branch dev --single-branch https://github.com/HiranthaDs/GeoGo.git
-   cd GeoGo
+   npm.cmd ci
    ```
 
-3. Install the dependencies and start the app:
+   Keep the terminal open until npm finishes. The first installation requires internet access and may take several minutes.
+
+6. Confirm that the dependency folder was created:
 
    ```powershell
-   npm ci
-   npm run dev
+   Test-Path .\node_modules
    ```
 
-4. Open the **Local** URL displayed in the terminal, normally [http://localhost:5173](http://localhost:5173).
-5. Press `Ctrl+C` to stop the server.
+   The result must display `True`. Geo Go is now ready to start.
 
-Both setup methods use only files committed and pushed to the remote `dev` branch. Local-only, ignored, and uncommitted files are not included in the GitHub ZIP or a Git clone.
+`npm.cmd ci` installs all runtime libraries and development tools listed in `package.json` using the exact versions in `package-lock.json`. Do not download `node_modules` or install React or other packages separately.
 
-## Important startup notes
+### 4. Start Geo Go
 
-- Always extract a ZIP before using it.
-- Run every command from the folder that contains `package.json`.
-- Run `npm ci` before starting the project for the first time.
-- Do not double-click `index.html`; Geo Go must be served through Vite.
-- A separate `.env` file is not required for the submitted project.
-- If port 5173 is already occupied, Vite selects another port. Open the exact **Local** URL printed in the terminal.
-
-If PowerShell reports that `npm.ps1` cannot be loaded because script execution is disabled, use the Windows command shim instead:
+In the same terminal, run:
 
 ```powershell
-npm.cmd ci
 npm.cmd run dev
 ```
 
-## Prepare the campus submission ZIP
+Open the **Local** URL shown in the terminal, normally [http://localhost:5173](http://localhost:5173). If that port is busy, open the different Local URL displayed by Vite.
 
-1. Make sure every final project file is committed and pushed to the GitHub `dev` branch. A GitHub ZIP contains only the files already pushed to that branch.
-2. Open the [Geo Go `dev` branch](https://github.com/HiranthaDs/GeoGo/tree/dev).
-3. Select **Code**, then **Download ZIP**, or use the [direct `dev` branch ZIP link](https://github.com/HiranthaDs/GeoGo/archive/refs/heads/dev.zip).
-4. Keep the downloaded `GeoGo-dev.zip` file as the campus submission. Do not add `.git`, `node_modules`, local `.env` files, AI-assistant metadata, or caches to it.
-5. Before submitting, extract a test copy and follow method 1 from step 3 to verify that the downloaded archive works independently.
-6. Upload the verified `GeoGo-dev.zip` file to the campus portal.
+Allow location and notification permissions if requested. Press `Ctrl+C` in the terminal to stop the app.
 
-Confirm that the GitHub ZIP contains `README.md`, `User manual.txt`, `package.json`, `package-lock.json`, `src`, `public`, `styles`, all root configuration files, and the other required project assets. Keep `package-lock.json`; it allows the assessor to reproduce the exact dependency versions with `npm ci`.
+## Optional Verification
 
-## Build and test
-
-Run the automated test suite:
+After installing the dependencies, these commands can verify the submitted project:
 
 ```powershell
-npm test
+npm.cmd test
+npm.cmd run build
 ```
 
-Create and verify a production build:
+To preview the verified production build, run:
 
 ```powershell
-npm run build
+npm.cmd run preview
 ```
 
-The generated production files are placed in `dist`.
-
-Preview the production build:
-
-```powershell
-npm run preview
-```
-
-Open the URL displayed by Vite, normally [http://localhost:4173](http://localhost:4173). Press `Ctrl+C` to stop the preview server.
-
-## Open on another device
-
-To expose the development server to another device on the same local network, run:
-
-```powershell
-npm start
-```
-
-Open the **Network** URL displayed by Vite on the other device. If Windows Firewall asks for permission, allow Node.js on **Private networks** only.
-
-The LAN address normally uses plain HTTP. Browsers may block location, notifications, Google sign-in, and PWA installation on a non-secure LAN address. Use the live HTTPS app for complete feature testing.
-
-## Main features
-
-- Shopping items with High, Medium, and Low priorities
-- Search plus status and priority filters
-- Bought, Cannot find, restore, and delete actions
-- Matching-shop discovery within 500 metres
-- Shop selection, route preview, and Google Maps walking directions
-- Visual, voice, sound, vibration, and system alerts where supported
-- Device-only, four-digit nearby, cloud, and hybrid sharing
-- Live shopper presence and room activity
-- Purchase analytics, lifetime history, and CSV export
-- Installable PWA with cached application files and offline device data
-
-See [User manual.txt](./User%20manual.txt) for complete feature instructions.
-
-## Common commands
-
-| Command | Purpose |
-| --- | --- |
-| `npm ci` | Install the exact locked dependencies |
-| `npm run dev` | Start the local development server |
-| `npm start` | Start development with a LAN Network URL |
-| `npm test` | Run the automated test suite |
-| `npm run build` | Build and verify the production files |
-| `npm run preview` | Preview the production build |
-
-## Project structure
-
-| Path | Purpose |
-| --- | --- |
-| `index.html` | Application shell and shared dialogs |
-| `src/` | Application logic, services, routes, and views |
-| `styles/` | Main application styling |
-| `public/` | Icons, logo, and interface images |
-| `scripts/` | Build verification and smoke-test scripts |
-| `tests/` | Automated tests |
-| `dist/` | Generated production build |
-| `service-worker.js` | PWA caching and notification worker |
-| `firebase.json` and `firestore.rules` | Firebase configuration and access rules |
-
-## Configuration and browser permissions
-
-The project includes the public Firebase web configuration required by the submitted app, so a separate `.env` file is not needed.
-
-Google sign-in, cloud rooms, maps, nearby-shop searches, routes, and PeerJS connections require internet access. Location, notifications, speech, vibration, and application installation depend on browser permissions and device support. Use `http://localhost` or an HTTPS deployment for features that require a secure browser context.
+Open the URL shown in the terminal, normally [http://localhost:4173](http://localhost:4173), and press `Ctrl+C` when finished.
 
 ## Troubleshooting
 
-### `node` or `npm` is not recognized
+- **`node` or `npm.cmd` is not recognized:** Close and reopen the terminal. If necessary, restart Windows and repeat the version checks.
+- **`package.json` cannot be found:** Open the correct extracted folder before running the npm commands.
+- **Dependencies do not install:** Confirm internet access and the required Node.js version, then run `npm.cmd ci` again.
+- **Location or notifications do not work:** Use the Local URL, allow the browser permissions, and refresh the page.
+- **Environment file:** No `.env` file is required for this submitted version.
 
-Install Node.js 22.x, close and reopen the terminal, then run `node --version` and `npm --version` again.
-
-### `npm.ps1` cannot be loaded
-
-Use `npm.cmd ci` and `npm.cmd run dev`. This avoids changing the Windows execution policy.
-
-### The normal port is busy
-
-Vite automatically displays a different **Local** URL. Open the exact URL shown in the terminal.
-
-### Location or Google sign-in does not work
-
-Use `http://localhost` or the live HTTPS app, allow the required browser permissions, and do not open the app using a `file://` address.
-
-### No nearby shops appear
-
-Add an active item, select its correct category, allow precise location access, and confirm internet access. Shop results also depend on the available OpenStreetMap data.
-
-## Technologies
-
-JavaScript, Vite, Tailwind CSS, Firebase Authentication, Cloud Firestore, Leaflet, OpenStreetMap, CARTO, Overpass, OSRM, PeerJS, WebRTC, Chart.js, and Progressive Web App APIs.
-
-## License
-
-ISC
+Internet access is required to install dependencies and use maps, routes, authentication, cloud sharing, and nearby sharing.
