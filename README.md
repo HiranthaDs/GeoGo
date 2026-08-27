@@ -17,7 +17,7 @@ Geo Go is a grocery shopping PWA I made to help families manage their shopping l
 
 ## How to run the project
 
-These steps are for Windows. If you received the project as a ZIP file, extract it before starting.
+These steps are for Windows.
 
 ### 1. Extract the project
 
@@ -31,7 +31,6 @@ src
 public
 ```
 
-Do not run the project from inside the ZIP file, and do not open `index.html` directly in the browser.
 
 ### 2. Check Node.js and npm
 
