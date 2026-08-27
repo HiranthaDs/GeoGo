@@ -47,7 +47,7 @@ function createMap(lat, lng, zoom) {
             doubleClickZoom: true
     }).setView([lat, lng], zoom);
     window.mapInstance = map;
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_2cx4_1_cd58903389ae728cb9df364d', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap &copy; CARTO'
     }).addTo(map);
