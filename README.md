@@ -1,120 +1,153 @@
 # Geo Go
 
-Geo Go is a mobile-first shopping-list Progressive Web App with nearby-shop detection, reminders, routes, real-time sharing, and purchase analytics.
+Geo Go is a grocery shopping PWA I made to help families manage their shopping lists. Users can share lists, find nearby shops, get reminders, view routes, and check their purchase history.
 
-**Live hosted app:** [https://geogo-app.vercel.app](https://geogo-app.vercel.app)
+**Live app:** [https://geogo-app.vercel.app](https://geogo-app.vercel.app)
 
-**User guide:** [User manual.txt](./User%20manual.txt)
+**User manual:** [User manual.txt](./User%20manual.txt)
 
-## Run from the Submitted ZIP
+## Main features
 
-Instructions for `2433350-artifact.zip`.
+- Add, search, filter, complete, and restore grocery items.
+- Find nearby shops using location and geofencing.
+- View routes and open walking directions.
+- Receive in-app and voice reminders, with optional system notifications.
+- Share a list using a nearby PIN or a signed-in family room.
+- View purchase history and analytics.
 
-### 1. Extract the Project
+## How to run the project
 
-1. Obtain `2433350-artifact.zip`.
-2. Right-click the file and select **Extract All**.
-3. Open the extracted folder that directly contains `package.json` and `package-lock.json`.
+These steps are for Windows. If you received the project as a ZIP file, extract it before starting.
 
-Do not run the project from inside the compressed ZIP and do not open `index.html` directly.
+### 1. Extract the project
 
-### 2. Install Node.js and npm
+Open the extracted folder and make sure it contains:
 
-Open PowerShell and install Node.js 22.x:
+```text
+package.json
+package-lock.json
+index.html
+src
+public
+```
+
+Do not run the project from inside the ZIP file, and do not open `index.html` directly in the browser.
+
+### 2. Check Node.js and npm
+
+Open Command Prompt or PowerShell and run:
+
+```powershell
+node --version
+npm --version
+```
+
+This project needs Node.js 22.12.0 or a newer 22.x version. npm is included with Node.js.
+
+If Node.js is not installed, install it with Winget:
 
 ```powershell
 winget install --id OpenJS.NodeJS.22 --exact --source winget --accept-package-agreements --accept-source-agreements
 ```
 
-Approve the Windows installation prompt, then close and reopen PowerShell. Node.js includes a compatible version of npm; no separate npm installer is required.
+If Winget is not available, download Node.js 22.x from [the official Node.js website](https://nodejs.org/en/download).
 
-Check that both commands work:
+After installing Node.js, close the terminal, open it again, and repeat the version checks.
+
+### 3. Open the project folder in a terminal
+
+Open the extracted folder in File Explorer. Right-click an empty area and select **Open in Terminal**.
+
+You can also move to the folder manually:
 
 ```powershell
-node --version
-npm.cmd --version
+cd "C:\path\to\project-folder"
 ```
 
-Node.js must be `v22.12.0` or newer, but below `v23`. The npm command must print a version number.
+Make sure the terminal is in the folder that directly contains `package.json` and `package-lock.json`.
 
-If `winget` is unavailable, use the [official Node.js installer](https://nodejs.org/en/download), select Node.js 22.x, keep the default options, and then run the npm commands above.
+### 4. Install the packages
 
-### 3. Install Geo Go Dependencies
-
-The ZIP intentionally excludes `node_modules` because it is generated, very large, and can be recreated from `package-lock.json`.
-
-1. In File Explorer, open the extracted folder that contains `package.json` and `package-lock.json`.
-2. Right-click an empty area in that folder and select **Open in Terminal**.
-3. Confirm that PowerShell is in the correct folder:
-
-   ```powershell
-   Get-Location
-   Test-Path .\package.json
-   Test-Path .\package-lock.json
-   ```
-
-   Both `Test-Path` commands must display `True`. If either displays `False`, open the correct extracted folder before continuing.
-
-4. Confirm that Node.js and npm are available:
-
-   ```powershell
-   node --version
-   npm.cmd --version
-   ```
-
-5. Install the exact locked dependencies:
-
-   ```powershell
-   npm.cmd ci
-   ```
-
-   Keep the terminal open until npm finishes. The first installation requires internet access and may take several minutes.
-
-6. Confirm that the dependency folder was created:
-
-   ```powershell
-   Test-Path .\node_modules
-   ```
-
-   The result must display `True`. Geo Go is now ready to start.
-
-`npm.cmd ci` installs all runtime libraries and development tools listed in `package.json` using the exact versions in `package-lock.json`. Do not download `node_modules` or install React or other packages separately.
-
-### 4. Start Geo Go
-
-In the same terminal, run:
+Run:
 
 ```powershell
+npm ci
+```
+
+This needs an internet connection. It installs the versions saved in `package-lock.json` and creates a clean `node_modules` folder.
+
+### 5. Start the project
+
+Run:
+
+```powershell
+npm run dev
+```
+
+Vite will show a Local URL, normally:
+
+```text
+http://localhost:5173/
+```
+
+Open the exact Local URL shown in the terminal. Vite may use a different port if `5173` is already being used.
+
+If PowerShell says that `npm.ps1` cannot be loaded, use these commands instead:
+
+```powershell
+npm.cmd ci
 npm.cmd run dev
 ```
 
-Open the **Local** URL shown in the terminal, normally [http://localhost:5173](http://localhost:5173). If that port is busy, open the different Local URL displayed by Vite.
+## Running the project later
 
-Allow location and notification permissions if requested. Press `Ctrl+C` in the terminal to stop the app.
-
-## Optional Verification
-
-After installing the dependencies, these commands can verify the submitted project:
+After the packages have been installed, only this command is normally needed:
 
 ```powershell
-npm.cmd test
-npm.cmd run build
+npm run dev
 ```
 
-To preview the verified production build, run:
+Run `npm ci` again only if `node_modules` was deleted, the project dependencies changed, or the project was copied to another computer.
+
+To stop the project, return to the terminal and press `Ctrl + C`.
+
+## Other commands
+
+Run the tests:
 
 ```powershell
-npm.cmd run preview
+npm test
 ```
 
-Open the URL shown in the terminal, normally [http://localhost:4173](http://localhost:4173), and press `Ctrl+C` when finished.
+Create a production build:
+
+```powershell
+npm run build
+```
+
+Preview the production build:
+
+```powershell
+npm run preview
+```
+
+Open the Local URL shown by Vite, normally [http://localhost:4173](http://localhost:4173).
+
+## Important notes
+
+- Use a current Chrome or Edge browser on `localhost` or HTTPS.
+- Location permission is needed for live radar, distances, and proximity alerts.
+- Notification permission is optional. In-app alerts can still work if it is denied.
+- Internet access is needed to install packages and use maps, shop searches, routes, sign-in, and sharing.
+- A Google account is only needed for cloud sharing.
+- No `.env` file is needed to run this project. The Firebase web configuration is already included.
 
 ## Troubleshooting
 
-- **`node` or `npm.cmd` is not recognized:** Close and reopen the terminal. If necessary, restart Windows and repeat the version checks.
-- **`package.json` cannot be found:** Open the correct extracted folder before running the npm commands.
-- **Dependencies do not install:** Confirm internet access and the required Node.js version, then run `npm.cmd ci` again.
-- **Location or notifications do not work:** Use the Local URL, allow the browser permissions, and refresh the page.
-- **Environment file:** No `.env` file is required for this submitted version.
-
-Internet access is required to install dependencies and use maps, routes, authentication, cloud sharing, and nearby sharing.
+- **`node` or `npm` is not recognised:** Close and reopen the terminal after installing Node.js. If it still does not work, restart Windows and check the versions again.
+- **PowerShell blocks `npm.ps1`:** Use `npm.cmd ci` and `npm.cmd run dev`.
+- **`package.json` cannot be found:** The terminal is in the wrong folder. Open the folder that directly contains `package.json`.
+- **Package installation fails:** Check the internet connection, confirm that Node.js is 22.12.0 or newer within 22.x, and run `npm ci` again.
+- **The app does not open on port 5173:** Open the exact Local URL shown in the terminal because Vite may have selected another port.
+- **Location does not work:** Use the localhost URL, allow precise location in the browser and Windows settings, then refresh the page.
+- **Notifications do not work:** Allow notifications in the browser site settings, check the device volume or focus mode, and refresh the page.
